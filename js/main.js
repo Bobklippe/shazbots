@@ -16,20 +16,24 @@ import { AudioSystem } from './render/audio.js';
 
 const BOT_NAMES = ['Kestrel', 'Ironbark', 'Vesper', 'Talon', 'Rook', 'Quill', 'Brakka', 'Moth', 'Cinder', 'Juno', 'Pike', 'Sable'];
 const SETTINGS_KEY = 'shazbots.settings';
+const DEFAULTS_REV = 1; // raise when changed defaults should replace saved values once
 
 const canvas = document.getElementById('game');
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 function loadSettings() {
   const s = {
-    quality: isTouch ? 'medium' : 'high',
-    touchLookX: 5,
+    quality: 'hd',
+    touchLookX: 4,
     touchLookY: 3,
     touchLookLinked: false,
     lookSensitivityMouse: CONFIG.lookSensitivityMouse,
     volume: 0.7,
   };
+  const defaults = { quality: s.quality, touchLookX: s.touchLookX, touchLookY: s.touchLookY };
   try { Object.assign(s, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* ignore */ }
+  // New default values take over once from older saved settings; later changes are kept
+  if ((s.defaultsRev ?? 0) < DEFAULTS_REV) Object.assign(s, defaults, { defaultsRev: DEFAULTS_REV });
   s.touchLayout = sanitizeLayout(s.touchLayout);
   if (!Number.isFinite(s.touchOpacity)) s.touchOpacity = DEFAULT_OPACITY;
   return s;
