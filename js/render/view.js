@@ -6,6 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { loadHD, applyHD, revertHD } from './hdAssets.js';
+import { loadMechGLB, skinModel } from './glbMech.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { aimDirection } from '../input/command.js';
@@ -143,6 +144,29 @@ export class View {
     this.resize();
   }
 
+  // Procedural robot, or in HD the imported model hung on the same rig
+  makeModel(mech) {
+    const color = CONFIG.teams[mech.team].color;
+    const model = buildMechModel(mech.type, color);
+    if (this.hdWanted && this.glb) skinModel(model, this.glb, color, !!mech.type.titan);
+    model.torso.rotation.order = 'YXZ';
+    model.legs.rotation.order = 'YXZ';
+    return model;
+  }
+
+  rebuildModels() {
+    for (const [mech, old] of this.models) {
+      const model = this.makeModel(mech);
+      model.anim = old.anim;
+      model.root.position.copy(old.root.position);
+      model.root.rotation.copy(old.root.rotation);
+      if (!mech.alive) model.setWreck();
+      this.scene.remove(old.root);
+      this.scene.add(model.root);
+      this.models.set(mech, model);
+    }
+  }
+
   // Optional photo textures + HDR sky (loaded on first use, reverted when leaving HD)
   setHD(on) {
     this.hdWanted = on;
@@ -155,9 +179,14 @@ export class View {
         this.scene.environmentIntensity = this.envIntensityProc ?? this.scene.environmentIntensity;
         this.sky.visible = true;
         this.hdActive = false;
+        this.rebuildModels();
       }
       return;
     }
+    loadMechGLB().then((glb) => {
+      this.glb = glb;
+      if (this.hdWanted && glb) this.rebuildModels();
+    });
     loadHD(this.renderer).then((hd) => {
       if (!this.hdWanted || this.hdActive) return;
       this.proceduralEnv ??= this.scene.environment;
@@ -258,9 +287,9 @@ export class View {
     const near = (pos, d = 220) => pos.distanceToSquared(this.camera.position) < d * d;
 
     game.on('mechSpawned', (mech) => {
-      const model = buildMechModel(mech.type, CONFIG.teams[mech.team].color);
-      model.torso.rotation.order = 'YXZ';
-      model.legs.rotation.order = 'YXZ';
+      const model = this.makeModel(mech);
+
+
       this.models.set(mech, model);
       this.scene.add(model.root);
       if (near(mech.pos)) {
