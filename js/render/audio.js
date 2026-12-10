@@ -65,6 +65,7 @@ export class AudioSystem {
     });
     game.on('mechDestroyed', (mech) => this.explosion(mech.center(_v), mech.scale));
     game.on('jumped', (mech) => this.jumpThrust(mech.pos, mech.scale, isLocal(mech)));
+    game.on('slammed', (mech) => this.jumpThrust(mech.pos, mech.scale * 1.3, isLocal(mech)));
     game.on('landed', (mech, speed) => { if (speed > 8) this.landing(mech.pos, mech.scale, isLocal(mech)); });
     game.on('pointOwner', (pt) => {
       if (pt.owner === localPilot.team) this.chime([660, 880, 1320]);

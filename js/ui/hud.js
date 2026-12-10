@@ -220,7 +220,7 @@ export class Hud {
     this.el.titanArc.style.strokeDashoffset = `${263.9 * (1 - charge)}`;
     this.el.titanPct.textContent = p.titanUsed ? '–' : `${Math.floor(charge * 100)}%`;
     this.el.titanGauge.classList.toggle('ready', p.titanReady());
-    this.el.jumpBtn.classList.toggle('cooldown', !!mech && mech.alive && (mech.jumpCooldown > 0 || !mech.grounded));
+    this.el.jumpBtn.classList.toggle('cooldown', !!mech && mech.alive && (mech.slamming || (mech.grounded && mech.jumpCooldown > 0)));
 
     this.drawMinimap();
   }

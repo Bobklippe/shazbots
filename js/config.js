@@ -22,7 +22,8 @@ export const CONFIG = {
 
   // High arc jump (all robots and titans): ~38 m apex, ~135 m range on flat ground.
   // airControl: steering acceleration in the air (m/s²), capped at airSpeed horizontally.
-  jump: { up: 40, forward: 36, gravity: 21, airControl: 10, airSpeed: 40, cooldown: 2 },
+  // slam: downward speed (m/s) when the jump is cancelled with a second press.
+  jump: { up: 40, forward: 36, gravity: 21, airControl: 10, airSpeed: 40, cooldown: 2, slam: 45 },
 
   mapSeed: 1337,
 

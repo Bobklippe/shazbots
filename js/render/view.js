@@ -158,6 +158,12 @@ export class View {
     game.on('fired', (mech, weapon) => {
       this.effects.spawn(mech.muzzle(weapon, _v), 0xffd27a, 0.5 * mech.scale, 0.9 * mech.scale, 0.05);
     });
+    game.on('slammed', (mech) => {
+      // Thrusters fire upwards to push the robot down
+      _v.copy(mech.pos);
+      _v.y += mech.height * 1.05;
+      this.effects.spawn(_v, 0x9fdcff, 1.5 * mech.scale, 6 * mech.scale, 0.3);
+    });
     game.on('jumped', (mech) => {
       // Thruster blast under the feet
       _v.copy(mech.pos);

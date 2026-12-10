@@ -59,6 +59,7 @@ export class Mech {
     this.selfDestructT = -1;
     this.grounded = true;
     this.jumpCooldown = 0;
+    this.slamming = false;
     this.weapons = type.weapons.map((w) => new Weapon(WEAPON_TYPES[w.weapon], w.mount, w.group));
     this.visibleEnemies = [];
     this.spotted = [-99, -99]; // last time seen by team 0 / 1
@@ -118,6 +119,11 @@ export class Mech {
       this.grounded = false;
       this.jumpCooldown = J.cooldown;
       game.emit('jumped', this);
+    } else if (cmd.jump && !this.grounded && !this.slamming) {
+      // Second press in the air: cancel the jump and drop straight down like a stone
+      this.slamming = true;
+      this.vel.set(0, -J.slam, 0);
+      game.emit('slammed', this);
     }
 
     if (this.grounded) {
@@ -127,6 +133,8 @@ export class Mech {
       const al = Math.hypot(ax, az), maxA = this.type.accel * dt;
       if (al > maxA) { this.vel.x += (ax / al) * maxA; this.vel.z += (az / al) * maxA; }
       else { this.vel.x = tx; this.vel.z = tz; }
+    } else if (this.slamming) {
+      this.vel.x = this.vel.z = 0;
     } else {
       // Some air control (stick relative to the view, like on the ground); the jump keeps its momentum
       this.vel.x += (rx * mx + fx * mz) * J.airControl * dt;
@@ -160,6 +168,7 @@ export class Mech {
       if (this.pos.y <= ground) {
         this.pos.y = ground;
         this.grounded = true;
+        this.slamming = false;
         game.emit('landed', this, -this.vel.y);
         this.vel.y = 0;
       }
