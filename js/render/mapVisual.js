@@ -151,25 +151,38 @@ export function buildMapVisual(map) {
   };
 
   const fs = TX.facadeSets();
-  add(facades.house, TX.pbr(fs.house, { vertexColors: true, bumpScale: 1.5 }));
-  add(facades.office, TX.pbr(fs.office, { vertexColors: true, bumpScale: 1.2 }));
-  add(facades.tower, TX.pbr(fs.tower, { vertexColors: true, bumpScale: 0.8, env: 1.3 }));
-  add(facades.warehouse, TX.pbr(fs.warehouse, { vertexColors: true, bumpScale: 2 }));
-  add(roofs, TX.pbr(TX.roofGravel(), { bumpScale: 2 }), false, true);
-  const concreteMat = TX.pbr(TX.concrete(), { bumpScale: 1 });
-  add(concrete, concreteMat);
-  add(metal, TX.pbr(TX.brushedMetal(), { color: 0xb9bdc2 }));
-  add(containers, TX.pbr(TX.corrugated(), { vertexColors: true, bumpScale: 3 }));
-  add(tanks, TX.pbr(TX.brushedMetal(), { color: 0xf2f3f4, env: 1.2 }));
-  add(sidewalks, TX.pbr(TX.sidewalk(), { bumpScale: 1.5 }), false, true);
-  add(plazas, TX.pbr(TX.pavers(), { bumpScale: 2 }), false, true);
-  add(lawns, TX.pbr(TX.grass(), { bumpScale: 2 }), false, true);
+  const mats = (group.userData.mats = {
+    house: TX.pbr(fs.house, { vertexColors: true, bumpScale: 1.5 }),
+    office: TX.pbr(fs.office, { vertexColors: true, bumpScale: 1.2 }),
+    tower: TX.pbr(fs.tower, { vertexColors: true, bumpScale: 0.8, env: 1.3 }),
+    warehouse: TX.pbr(fs.warehouse, { vertexColors: true, bumpScale: 2 }),
+    roofs: TX.pbr(TX.roofGravel(), { bumpScale: 2 }),
+    concrete: TX.pbr(TX.concrete(), { bumpScale: 1 }),
+    metal: TX.pbr(TX.brushedMetal(), { color: 0xb9bdc2 }),
+    containers: TX.pbr(TX.corrugated(), { vertexColors: true, bumpScale: 3 }),
+    tanks: TX.pbr(TX.brushedMetal(), { color: 0xf2f3f4, env: 1.2 }),
+    sidewalks: TX.pbr(TX.sidewalk(), { bumpScale: 1.5 }),
+    plazas: TX.pbr(TX.pavers(), { bumpScale: 2 }),
+    lawns: TX.pbr(TX.grass(), { bumpScale: 2 }),
+  });
+  add(facades.house, mats.house);
+  add(facades.office, mats.office);
+  add(facades.tower, mats.tower);
+  add(facades.warehouse, mats.warehouse);
+  add(roofs, mats.roofs, false, true);
+  add(concrete, mats.concrete);
+  add(metal, mats.metal);
+  add(containers, mats.containers);
+  add(tanks, mats.tanks);
+  add(sidewalks, mats.sidewalks, false, true);
+  add(plazas, mats.plazas, false, true);
+  add(lawns, mats.lawns, false, true);
   add(neon, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), false, false);
 
   // Ground (asphalt)
   const asphaltSet = TX.asphalt();
   const groundGeo = worldUV(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), 16);
-  const asphaltMat = TX.pbr(asphaltSet, { bumpScale: 1.5 });
+  const asphaltMat = (mats.asphalt = TX.pbr(asphaltSet, { bumpScale: 1.5 }));
   const ground = new THREE.Mesh(groundGeo, asphaltMat);
   ground.receiveShadow = true;
   group.add(ground);

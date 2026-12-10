@@ -3,11 +3,14 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { loadHD, applyHD, revertHD } from './hdAssets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { aimDirection } from '../input/command.js';
 import { buildMapVisual } from './mapVisual.js';
-import { buildMechModel } from './mechModel.js';
+import { buildMechModel, setRobotDetail } from './mechModel.js';
 import { Effects } from './effects.js';
 import { buildSky, bakeEnvironment, SKY_HORIZON } from './sky.js';
 import { setMaxAnisotropy, beamFade } from './textures.js';
@@ -17,9 +20,31 @@ export const QUALITY_LEVELS = [
   { id: 'low', label: 'Niedrig', pixelRatio: 1.0, shadows: 0, bloom: false, msaa: 0 },
   { id: 'medium', label: 'Mittel', pixelRatio: 1.5, shadows: 1024, bloom: true, msaa: 0 },
   { id: 'high', label: 'Hoch', pixelRatio: 2.0, shadows: 2048, bloom: true, msaa: 4 },
-  { id: 'ultra', label: 'Ultra', pixelRatio: 3.0, shadows: 4096, bloom: true, msaa: 4 },
+  { id: 'ultra', label: 'Ultra', pixelRatio: 3.0, shadows: 4096, bloom: true, msaa: 4, grade: true },
+  // Showcase: CC0 photo textures, HDR sky, ambient occlusion (heavier; downloads ~19 MB once)
+  { id: 'hd', label: 'HD-Demo', pixelRatio: 2.0, shadows: 4096, bloom: true, msaa: 4, grade: true, ao: true, hd: true },
 ];
 
+
+// Colour grading after tone mapping: a little more contrast and saturation, warm highlights,
+// cool shadows.
+const GRADE_SHADER = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec3 col = c.rgb;
+      float l = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(l), col, 1.12);
+      col = (col - 0.5) * 1.07 + 0.5;
+      col += mix(vec3(-0.012, 0.0, 0.02), vec3(0.02, 0.008, -0.015), smoothstep(0.2, 0.8, l));
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
+    }
+  `,
+};
 const SUN_DIR = new THREE.Vector3(0.45, 0.75, 0.3).normalize();
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -92,18 +117,63 @@ export class View {
     }
     // Post-processing chain (rebuilt when the quality changes)
     this.bloom?.dispose();
+    this.gtao?.dispose();
+    this.gtao = null;
     this.composer?.dispose();
     this.composer = null;
     if (q.bloom) {
       const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.msaa });
       const composer = new EffectComposer(this.renderer, rt);
       composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, 1.0);
+      if (q.ao) {
+        // Contact shadows in corners and under objects (HD only: needs the HDR sky as background)
+        this.gtao = new GTAOPass(this.scene, this.camera, 256, 256);
+        this.gtao.updateGtaoMaterial({ radius: 3.5, distanceExponent: 1.5, thickness: 2, scale: 1.1, samples: 12 });
+        this.gtao.blendIntensity = 0.85;
+        composer.addPass(this.gtao);
+      }
+      // photo sky lights sunlit leaves above 1.0, so HD blooms only real light sources
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, q.hd ? 1.6 : 1.0);
       composer.addPass(this.bloom);
       composer.addPass(new OutputPass());
+      if (q.grade) composer.addPass(new ShaderPass(GRADE_SHADER));
       this.composer = composer;
     }
+    this.setHD(!!q.hd);
     this.resize();
+  }
+
+  // Optional photo textures + HDR sky (loaded on first use, reverted when leaving HD)
+  setHD(on) {
+    this.hdWanted = on;
+    if (!on) {
+      if (this.hdActive) {
+        revertHD();
+        setRobotDetail(null);
+        this.scene.background = null;
+        this.scene.environment = this.proceduralEnv;
+        this.scene.environmentIntensity = this.envIntensityProc;
+        this.sky.visible = true;
+        this.hdActive = false;
+      }
+      return;
+    }
+    loadHD(this.renderer).then((hd) => {
+      if (!this.hdWanted || this.hdActive) return;
+      this.proceduralEnv ??= this.scene.environment;
+      applyHD(hd, this.mapVisual.userData.mats);
+      const detail = hd.sets.metal_plate.nor.clone();
+      detail.channel = 1;
+      detail.needsUpdate = true;
+      setRobotDetail(detail);
+      this.scene.background = hd.hdr;
+      this.scene.backgroundIntensity = 1.0;
+      this.envIntensityProc ??= this.scene.environmentIntensity;
+      this.scene.environment = hd.env;
+      this.scene.environmentIntensity = 0.4; // the photo sky contains the real sun: much brighter
+      this.sky.visible = false;
+      this.hdActive = true;
+    }).catch((e) => console.warn('HD assets failed to load', e));
   }
 
   resize() {
@@ -325,7 +395,23 @@ export class View {
       const fwd = (mech.vel.x * -Math.sin(yaw) + mech.vel.z * -Math.cos(yaw)) / mech.type.speed;
       a.lean = approach(a.lean, mech.grounded ? fwd * 0.09 : -0.12 * air, 6, dt);
       const kick = (a.recoil[0] + a.recoil[1]) * 0.025;
-      model.torso.rotation.set(a.lean - kick, yaw + Math.sin(ph) * 0.07 * amp, -s * 0.03 * amp);
+
+      // Inertia: under-damped springs driven by acceleration and turn rate, so the heavy upper
+      // body lags behind when starting, braking and turning, then settles with a slight overshoot
+      const side = (mech.vel.x * Math.cos(yaw) - mech.vel.z * Math.sin(yaw)) / mech.type.speed;
+      const dtc = Math.max(dt, 1 / 240);
+      const accF = (fwd - (a.pf ?? fwd)) / dtc, accS = (side - (a.ps ?? side)) / dtc;
+      let turn = yaw - (a.py ?? yaw);
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn)) / dtc;
+      a.pf = fwd; a.ps = side; a.py = yaw;
+      a.sp ??= [0, 0, 0, 0]; // pitch, pitch velocity, roll, roll velocity
+      const spring = (i, target) => {
+        a.sp[i + 1] += ((target - a.sp[i]) * 90 - a.sp[i + 1] * 11) * dt;
+        a.sp[i] += a.sp[i + 1] * dt;
+      };
+      spring(0, Math.max(-0.14, Math.min(0.14, -accF * 0.06)));
+      spring(2, Math.max(-0.12, Math.min(0.12, accS * 0.05 + turn * 0.025)));
+      model.torso.rotation.set(a.lean - kick + a.sp[0], yaw + Math.sin(ph) * 0.07 * amp, -s * 0.03 * amp + a.sp[2]);
       model.torso.position.y = 6.35 + Math.sin(a.idle * 1.7 + 0.6) * 0.04 * (1 - amp);
 
       const gp = Math.max(-1.2, Math.min(1.2, pitch - a.lean));

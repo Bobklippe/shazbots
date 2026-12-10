@@ -1,0 +1,2 @@
+Textures and HDR sky in this folder are from Poly Haven (https://polyhaven.com), licensed CC0 (public domain).
+Used only by the "HD-Demo" quality level.

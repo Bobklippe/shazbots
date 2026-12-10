@@ -37,6 +37,18 @@ function paletteTextures() {
 }
 
 let palette = null;
+let detailNormal = null;
+
+// HD mode: photo panel normal map on all robot materials (null = off)
+export function setRobotDetail(tex) {
+  detailNormal = tex;
+  for (const m of materials.values()) applyDetail(m);
+}
+function applyDetail(m) {
+  m.normalMap = detailNormal;
+  m.normalScale.set(0.6, 0.6);
+  m.needsUpdate = true;
+}
 const materials = new Map();
 function teamMaterial(teamColor) {
   if (!materials.has(teamColor)) {
@@ -48,6 +60,7 @@ function teamMaterial(teamColor) {
       roughnessMap: palette.orm, metalnessMap: palette.orm,
       emissive: glow, emissiveMap: palette.emissive, emissiveIntensity: 2.4,
     }));
+    if (detailNormal) applyDetail(materials.get(teamColor));
   }
   return materials.get(teamColor);
 }
@@ -68,6 +81,11 @@ function piece(geo, color, slot, x = 0, y = 0, z = 0) {
     uv[i * 2] = u; uv[i * 2 + 1] = 0.5;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  // keep the shape's own UVs (scaled to metres) for the HD panel detail normal map
+  const own = g.attributes.uv;
+  const det = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { det[i * 2] = own.getX(i) * 1.5; det[i * 2 + 1] = own.getY(i) * 1.5; }
+  g.setAttribute('uv1', new THREE.BufferAttribute(det, 2));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return g.index ? g.toNonIndexed() : g;
 }
