@@ -11,7 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const URLS = ['assets/models/strider.glb', 'https://bobklippe.github.io/shazbots/assets/models/strider.glb'];
 const HEIGHT = 10; // model units of the procedural rig (feet at y = 0, top at ~10)
 // FLIP: turn the model around if the generator exports it facing +z (ours face -z)
-const FLIP = false;
+const FLIP = true;
 const HIP_Y = 5.5, KNEE_Y = 2.8, ANKLE_Y = 0.5, TORSO_Y = 6.35, SPLIT_Y = 5.6;
 
 let loading = null;
