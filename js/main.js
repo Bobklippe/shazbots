@@ -12,6 +12,7 @@ import { Screens } from './ui/screens.js';
 import { installAutoFullscreen } from './ui/fullscreen.js';
 import { applyLayout, sanitizeLayout, DEFAULT_OPACITY } from './ui/touchLayout.js';
 import { LayoutEditor } from './ui/layoutEditor.js';
+import { AudioSystem } from './render/audio.js';
 
 const BOT_NAMES = ['Kestrel', 'Ironbark', 'Vesper', 'Talon', 'Rook', 'Quill', 'Brakka', 'Moth', 'Cinder', 'Juno', 'Pike', 'Sable'];
 const SETTINGS_KEY = 'shazbots.settings';
@@ -24,6 +25,7 @@ function loadSettings() {
     quality: isTouch ? 'medium' : 'high',
     lookSensitivityTouch: CONFIG.lookSensitivityTouch,
     lookSensitivityMouse: CONFIG.lookSensitivityMouse,
+    volume: 0.7,
   };
   try { Object.assign(s, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* ignore */ }
   s.touchLayout = sanitizeLayout(s.touchLayout);
@@ -53,6 +55,7 @@ window.addEventListener('resize', relayout);
 window.visualViewport?.addEventListener('resize', relayout);
 
 const hud = new Hud(view, map);
+const audio = new AudioSystem(settings);
 let game, player, local;
 let paused = false;
 
@@ -99,6 +102,7 @@ function newMatch() {
     game.addPilot({ name: names.pop(), team: 1, controller: new BotController(0.45 + Math.random() * 0.35), hangar: CONFIG.botHangar, isBot: true });
   }
   view.attachGame(game, local, player);
+  audio.attachGame(game, local);
   hud.attach(game, local);
   screens.attach(game, local);
   input.releaseAll();
@@ -134,13 +138,14 @@ function frame(now) {
   }
 
   view.render(acc / TICK, dt);
+  audio.update(view.camera);
   hud.update(dt);
   screens.update(dt);
 }
 
 newMatch();
 // Debug handle for the browser console
-window.shazbots = { get game() { return game; }, get local() { return local; }, view };
+window.shazbots = { get game() { return game; }, get local() { return local; }, view, audio };
 document.getElementById('loading').remove();
 document.getElementById('hud').classList.remove('hidden');
 requestAnimationFrame(frame);

@@ -46,6 +46,7 @@ export class Screens {
     };
     bindSlider('sens-touch', 'lookSensitivityTouch', CONFIG.lookSensitivityTouch);
     bindSlider('sens-mouse', 'lookSensitivityMouse', CONFIG.lookSensitivityMouse);
+    bindSlider('volume', 'volume', 1);
   }
 
   attach(game, pilot) {
@@ -81,6 +82,7 @@ export class Screens {
     for (const b of $('quality-options').children) b.classList.toggle('active', b.dataset.q === this.settings.quality);
     $('sens-touch').value = (this.settings.lookSensitivityTouch / CONFIG.lookSensitivityTouch).toFixed(2);
     $('sens-mouse').value = (this.settings.lookSensitivityMouse / CONFIG.lookSensitivityMouse).toFixed(2);
+    $('volume').value = this.settings.volume;
     $('btn-selfdestruct').disabled = !(this.pilot && this.pilot.state === 'alive');
   }
 
@@ -103,7 +105,7 @@ export class Screens {
     }
     if (selecting) {
       this.refreshT -= dt;
-      if (this.refreshT <= 0) { this.refreshT = 0.5; this.renderCards(); }
+      if (this.refreshT <= 0) { this.refreshT = 0.5; this.refreshTitanCard(); }
     }
     $('spectate').classList.toggle('hidden', p.state !== 'out');
   }
@@ -116,11 +118,19 @@ export class Screens {
       const type = MECH_TYPES[h.type];
       box.appendChild(this.card(`${i + 1}`, type, h.alive ? 'Bereit' : 'Zerstört', h.alive, () => this.game.requestSpawn(p, i)));
     });
-    const titan = MECH_TYPES[p.titanType];
-    const status = p.titanUsed ? 'Eingesetzt' : p.titanReady() ? 'Bereit!' : `Lädt ${Math.floor(p.titanCharge * 100)}%`;
-    const c = this.card('T', titan, status, p.titanReady(), () => this.game.requestSpawn(p, 'titan'));
+    const c = this.card('T', MECH_TYPES[p.titanType], '', false, () => this.game.requestSpawn(p, 'titan'));
     c.classList.add('titan');
     box.appendChild(c);
+    this.titanCard = c;
+    this.refreshTitanCard();
+  }
+
+  // Updates the titan card in place; rebuilding the cards would swallow taps in progress.
+  refreshTitanCard() {
+    const p = this.pilot, c = this.titanCard;
+    if (!c) return;
+    c.querySelector('.status').textContent = p.titanUsed ? 'Eingesetzt' : p.titanReady() ? 'Bereit!' : `Lädt ${Math.floor(p.titanCharge * 100)}%`;
+    c.disabled = !p.titanReady();
   }
 
   card(slot, type, status, enabled, onPick) {
