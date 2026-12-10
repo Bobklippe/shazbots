@@ -67,7 +67,7 @@ function generateLayout(seed) {
         for (let s = 0; s < stack; s++) {
           const w = along ? 12 : 2.6, d = along ? 2.6 : 12;
           const x = along ? lx : lx + k * 7, z = along ? lz + k * 7 : lz;
-          add({ kind: 'box', x, z, y: s * 2.6, w, d, h: 2.6, color: pick(rnd, CONTAINERS) });
+          add({ kind: 'box', style: 'container', x, z, y: s * 2.6, w, d, h: 2.6, color: pick(rnd, CONTAINERS) });
         }
       }
     }
@@ -84,9 +84,9 @@ function generateLayout(seed) {
     pairs((s) => building(cx - s * 24, cz + s * 24, 10, 10, hb, pick(rnd, FACADES), 'house'));
     const color = pick(rnd, CONTAINERS);
     pairs((s) => {
-      add({ kind: 'box', x: cx, z: cz + s * 12, y: 0, w: 10, d: 2.6, h: 2.6, color });
-      add({ kind: 'box', x: cx, z: cz + s * 12, y: 2.6, w: 10, d: 2.6, h: 2.6, color: pick(rnd, CONTAINERS) });
-      add({ kind: 'box', x: cx + s * 12, z: cz, y: 0, w: 2.6, d: 8, h: 4, color: 0xb8b2a6 });
+      add({ kind: 'box', style: 'container', x: cx, z: cz + s * 12, y: 0, w: 10, d: 2.6, h: 2.6, color });
+      add({ kind: 'box', style: 'container', x: cx, z: cz + s * 12, y: 2.6, w: 10, d: 2.6, h: 2.6, color: pick(rnd, CONTAINERS) });
+      add({ kind: 'box', style: 'concrete', x: cx + s * 12, z: cz, y: 0, w: 2.6, d: 8, h: 4, color: 0xb8b2a6 });
     });
     pairs((s) => { tree(cx + s * 27, cz - s * 6); tree(cx - s * 6, cz + s * 27); });
   }
@@ -130,9 +130,9 @@ function generateLayout(seed) {
 
   // Two elevated highways along Z over the streets at x = ±40. Robots walk underneath.
   for (const hx of [-40, 40]) {
-    add({ kind: 'deck', x: hx, z: 0, w: 14, d: 480, y: 21, h: 1.6, color: 0xa7a9ac });
-    for (const s of [-1, 1]) add({ kind: 'deck', x: hx + s * 6.7, z: 0, w: 0.6, d: 480, y: 22.6, h: 1.1, color: 0xcfd1d3 });
-    for (const pz of CENTERS) add({ kind: 'box', x: hx, z: pz, y: 0, w: 3, d: 3, h: 21, color: 0x9c9fa3 });
+    add({ kind: 'deck', style: 'road', x: hx, z: 0, w: 14, d: 480, y: 21, h: 1.6, color: 0xa7a9ac });
+    for (const s of [-1, 1]) add({ kind: 'deck', style: 'rail', x: hx + s * 6.7, z: 0, w: 0.6, d: 480, y: 22.6, h: 1.1, color: 0xcfd1d3 });
+    for (const pz of CENTERS) add({ kind: 'box', style: 'pillar', x: hx, z: pz, y: 0, w: 3, d: 3, h: 21, color: 0x9c9fa3 });
   }
 
   // Trees along the spawn boulevards

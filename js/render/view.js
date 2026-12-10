@@ -1,19 +1,28 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { aimDirection } from '../input/command.js';
-import { buildMapVisual, buildSky } from './mapVisual.js';
+import { buildMapVisual } from './mapVisual.js';
 import { buildMechModel } from './mechModel.js';
 import { Effects } from './effects.js';
+import { buildSky, bakeEnvironment, SKY_HORIZON } from './sky.js';
+import { setMaxAnisotropy, beamFade } from './textures.js';
 
+// bloom: glow post effect; msaa: samples of the HDR render target (anti-aliasing)
 export const QUALITY_LEVELS = [
-  { id: 'low', label: 'Niedrig', pixelRatio: 1.0, shadows: 0 },
-  { id: 'medium', label: 'Mittel', pixelRatio: 1.5, shadows: 1024 },
-  { id: 'high', label: 'Hoch', pixelRatio: 2.0, shadows: 2048 },
-  { id: 'ultra', label: 'Ultra', pixelRatio: 3.0, shadows: 4096 },
+  { id: 'low', label: 'Niedrig', pixelRatio: 1.0, shadows: 0, bloom: false, msaa: 0 },
+  { id: 'medium', label: 'Mittel', pixelRatio: 1.5, shadows: 1024, bloom: true, msaa: 0 },
+  { id: 'high', label: 'Hoch', pixelRatio: 2.0, shadows: 2048, bloom: true, msaa: 4 },
+  { id: 'ultra', label: 'Ultra', pixelRatio: 3.0, shadows: 4096, bloom: true, msaa: 4 },
 ];
 
-const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();
+const SUN_DIR = new THREE.Vector3(0.45, 0.75, 0.3).normalize();
 const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
 const _eye = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 
@@ -23,30 +32,39 @@ function lerpAngle(a, b, t) {
   if (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 }
+const approach = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
 export class View {
   constructor(canvas, map) {
     this.map = map;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
 
     const scene = (this.scene = new THREE.Scene());
-    scene.fog = new THREE.Fog(0xcfe2f3, 220, 900);
+    scene.fog = new THREE.Fog(SKY_HORIZON.clone(), 200, 950);
+    scene.environment = bakeEnvironment(renderer, SUN_DIR);
+    scene.environmentIntensity = 0.75;
     this.camera = new THREE.PerspectiveCamera(68, 1, 0.5, 2000);
     this.camYaw = 0;
+    this.time = 0;
 
-    scene.add(new THREE.HemisphereLight(0xdbeaff, 0x6d6457, 1.5));
-    const sun = (this.sun = new THREE.DirectionalLight(0xfff1dc, 2.3));
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.6;
+    scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5f554a, 0.9));
+    const sun = (this.sun = new THREE.DirectionalLight(0xfff0dc, 3.2));
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.5;
     scene.add(sun, sun.target);
 
-    this.sky = buildSky();
+    this.sky = buildSky(SUN_DIR);
     scene.add(this.sky);
-    scene.add(buildMapVisual(map));
+    this.mapVisual = buildMapVisual(map);
+    scene.add(this.mapVisual);
 
     this.effects = new Effects(scene);
     this.models = new Map();
+    this.beamTex = beamFade();
     this.pointVisuals = map.capturePoints.map((p) => this.buildPointVisual(p));
 
     this.resize();
@@ -63,14 +81,27 @@ export class View {
     if (q.shadows > 0) {
       const s = this.sun.shadow;
       s.mapSize.set(q.shadows, q.shadows);
-      const ext = q.shadows >= 2048 ? 140 : 100;
-      Object.assign(s.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 10, far: 700 });
+      const ext = q.shadows >= 2048 ? 150 : 110;
+      Object.assign(s.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 10, far: 800 });
       s.camera.updateProjectionMatrix();
       s.map?.dispose();
       s.map = null;
     }
     if (hadShadows !== this.renderer.shadowMap.enabled) {
       this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    }
+    // Post-processing chain (rebuilt when the quality changes)
+    this.bloom?.dispose();
+    this.composer?.dispose();
+    this.composer = null;
+    if (q.bloom) {
+      const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.msaa });
+      const composer = new EffectComposer(this.renderer, rt);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, 1.0);
+      composer.addPass(this.bloom);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
     }
     this.resize();
   }
@@ -80,8 +111,13 @@ export class View {
     const pr = Math.min(window.devicePixelRatio || 1, this.quality ? this.quality.pixelRatio : 1.5);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+      this.composer.setSize(w, h);
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.effects.setViewport(h * pr, this.camera.fov);
   }
 
   renderSize() {
@@ -92,17 +128,29 @@ export class View {
   buildPointVisual(p) {
     const group = new THREE.Group();
     group.position.set(p.x, 0, p.z);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(p.radius - 1.2, p.radius, 64), ringMat);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(p.radius - 0.9, p.radius, 96), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.45;
     const discMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, depthWrite: false });
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(p.radius - 1.2, 64), discMat);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(p.radius - 0.9, 64), discMat);
     disc.rotation.x = -Math.PI / 2;
     disc.position.y = 0.42;
-    const beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 60, 16, 1, true), beamMat);
-    beam.position.y = 30;
+    // Rotating dashed inner ring
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
+    const segs = [];
+    for (let i = 0; i < 24; i++) {
+      const a0 = (i / 24) * Math.PI * 2;
+      segs.push(new THREE.RingGeometry(p.radius - 3.2, p.radius - 2.6, 6, 1, a0, (Math.PI * 2) / 48).rotateX(-Math.PI / 2));
+    }
+    const dashes = new THREE.Mesh(mergeGeometries(segs), dashMat);
+    dashes.position.y = 0.44;
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending,
+      alphaMap: this.beamTex, side: THREE.DoubleSide, toneMapped: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.6, 70, 24, 1, true), beamMat);
+    beam.position.y = 35;
 
     const c = document.createElement('canvas');
     c.width = c.height = 128;
@@ -119,12 +167,12 @@ export class View {
     const labelMat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
     const label = new THREE.Sprite(labelMat);
     label.scale.set(9, 9, 1);
-    label.position.y = 36;
+    label.position.y = 38;
     label.renderOrder = 10;
 
-    group.add(ring, disc, beam, label);
+    group.add(ring, disc, dashes, beam, label);
     this.scene.add(group);
-    return { ringMat, discMat, beamMat, labelMat };
+    return { ringMat, discMat, beamMat, labelMat, dashMat, dashes, beam };
   }
 
   attachGame(game, localPilot, controller) {
@@ -134,16 +182,24 @@ export class View {
     this.localPilot = localPilot;
     this.controller = controller;
     this.camYaw = 0;
+    const fx = this.effects;
+    const near = (pos, d = 220) => pos.distanceToSquared(this.camera.position) < d * d;
 
     game.on('mechSpawned', (mech) => {
       const model = buildMechModel(mech.type, CONFIG.teams[mech.team].color);
+      model.torso.rotation.order = 'YXZ';
+      model.legs.rotation.order = 'YXZ';
       this.models.set(mech, model);
       this.scene.add(model.root);
+      if (near(mech.pos)) {
+        fx.blast(_v.copy(mech.pos).setY(mech.pos.y + 1), mech.scale);
+        fx.ring(mech.pos, 10 * mech.scale, CONFIG.teams[mech.team].color, 0.6);
+      }
     });
     game.on('mechDestroyed', (mech) => {
       const model = this.models.get(mech);
-      if (model) { model.setWreck(); model.body.rotation.z = 0.12; }
-      this.effects.explosion(mech.center(_v), mech.scale);
+      if (model) { model.setWreck(); model.anim.fallSide = Math.random() < 0.5 ? -1 : 1; }
+      fx.explosion(mech.center(_v), mech.scale);
       if (mech === localPilot.mech) this.camYaw = this.controller.aimYaw;
     });
     game.on('mechRemoved', (mech) => {
@@ -151,87 +207,166 @@ export class View {
       if (model) this.scene.remove(model.root);
       this.models.delete(mech);
     });
-    game.on('impact', (pos, hitMech, def) => {
-      if (hitMech) this.effects.spawn(pos, 0xffa040, 0.6, 2.4, 0.16);
-      else this.effects.spawn(pos, 0xffe2a0, 0.4, 1.6, 0.12, 0.8);
+    game.on('impact', (pos, hitMech) => {
+      if (near(pos, 300)) fx.impact(pos, !!hitMech);
     });
     game.on('fired', (mech, weapon) => {
-      this.effects.spawn(mech.muzzle(weapon, _v), 0xffd27a, 0.5 * mech.scale, 0.9 * mech.scale, 0.05);
+      const model = this.models.get(mech);
+      const gi = weapon.mount[0] < 0 ? 0 : 1;
+      if (model) model.anim.recoil[gi] = 1;
+      mech.muzzle(weapon, _v);
+      if (!near(_v, 260)) return;
+      aimDirection(mech.yaw, mech.pitch, _dir);
+      fx.muzzle(_v, _dir, mech.scale);
+      if (Math.random() < 0.5) fx.flash(_v, 0xffc27a, 260 * mech.scale, 0.07);
     });
     game.on('slammed', (mech) => {
-      // Thrusters fire upwards to push the robot down
       _v.copy(mech.pos);
-      _v.y += mech.height * 1.05;
-      this.effects.spawn(_v, 0x9fdcff, 1.5 * mech.scale, 6 * mech.scale, 0.3);
+      _v.y += mech.height * 1.0;
+      fx.blast(_v, mech.scale);
     });
     game.on('jumped', (mech) => {
-      // Thruster blast under the feet
-      _v.copy(mech.pos);
-      _v.y += 1.5 * mech.scale;
-      this.effects.spawn(_v, 0x9fdcff, 1.5 * mech.scale, 6 * mech.scale, 0.35);
-      this.effects.spawn(_v, 0xfff1c4, 1 * mech.scale, 3.5 * mech.scale, 0.2);
+      fx.blast(_v.copy(mech.pos).setY(mech.pos.y + 1), mech.scale);
+      fx.dust(mech.pos, mech.scale, 0.7);
+      if (mech === localPilot.mech) fx.addShake(0.25);
     });
     game.on('landed', (mech, speed) => {
+      const model = this.models.get(mech);
+      if (model) model.anim.crouch = Math.min(1, speed / 45);
       if (speed < 8) return;
-      this.effects.spawn(mech.pos, 0xd8cbb0, 2 * mech.scale, 9 * mech.scale, 0.45, 0.55);
+      fx.dust(mech.pos, mech.scale, Math.min(1.3, speed / 35));
+      if (speed > 20) fx.addShake(Math.min(0.6, speed / 90) * mech.scale, mech.pos);
     });
   }
 
   render(alpha, dt) {
+    this.time += dt;
     const game = this.game;
     if (game) {
-      this.updateMechs(alpha);
-      this.updatePoints();
+      this.updateMechs(alpha, dt);
+      this.updatePoints(dt);
       this.effects.drawTracers(game.projectiles, alpha);
     }
     this.effects.update(dt);
     this.updateCamera(alpha, dt);
-    this.renderer.render(this.scene, this.camera);
+    this.mapVisual.userData.update?.(this.time);
+    this.sky.position.copy(this.camera.position);
+    this.sky.material.uniforms.uTime.value = this.time;
+    if (this.composer) this.composer.render(dt);
+    else this.renderer.render(this.scene, this.camera);
   }
 
-  updateMechs(alpha) {
+  updateMechs(alpha, dt) {
     const local = this.localPilot.mech;
+    const fx = this.effects;
+    const camPos = this.camera.position;
     for (const [mech, model] of this.models) {
+      const a = model.anim;
+      const sc = mech.scale;
       model.root.position.lerpVectors(mech.prevPos, mech.pos, alpha);
       const useLocalAim = mech === local && mech.alive;
       const yaw = useLocalAim ? this.controller.aimYaw : lerpAngle(mech.prevYaw, mech.yaw, alpha);
       const pitch = useLocalAim ? this.controller.aimPitch : mech.pitch;
-      model.torso.rotation.y = yaw;
-      model.legs.rotation.y = lerpAngle(mech.prevLegYaw, mech.legYaw, alpha);
-      model.guns[0].rotation.x = model.guns[1].rotation.x = Math.max(-1.2, Math.min(1.2, pitch));
+      const legYaw = lerpAngle(mech.prevLegYaw, mech.legYaw, alpha);
+      const camDist2 = mech.pos.distanceToSquared(camPos);
 
-      if (mech.alive && !mech.grounded) {
-        // Airborne: legs tucked
-        model.hips[0].rotation.x = model.hips[1].rotation.x = 0.45;
-        model.knees[0].rotation.x = model.knees[1].rotation.x = -0.9;
-        model.body.position.y = 0;
-      } else if (mech.alive) {
-        const amp = Math.min(1, Math.hypot(mech.vel.x, mech.vel.z) / mech.type.speed);
-        const ph = mech.walkPhase;
-        const s = Math.sin(ph), c = Math.cos(ph);
-        model.hips[0].rotation.x = s * 0.5 * amp;
-        model.hips[1].rotation.x = -s * 0.5 * amp;
-        model.knees[0].rotation.x = -Math.max(0, c) * 0.8 * amp;
-        model.knees[1].rotation.x = -Math.max(0, -c) * 0.8 * amp;
-        model.body.position.y = Math.abs(c) * 0.25 * mech.scale * amp;
-      } else {
+      if (!mech.alive) {
+        // Topple over, then sink; keep smoking
+        a.fall = Math.min(1, a.fall + dt * 1.1);
+        const f = 1 - Math.pow(1 - a.fall, 3);
+        model.body.rotation.set(-f * 0.35, 0, f * 0.45 * (a.fallSide || 1));
+        model.body.position.y = -f * 1.2 * sc;
+        model.knees[0].rotation.x = model.knees[1].rotation.x = -f * 0.9;
         const sink = Math.max(0, this.game.time - mech.diedAt - 6);
-        model.root.position.y -= sink * 0.9 * mech.scale;
+        model.root.position.y -= sink * 0.9 * sc;
+        a.smokeT = (a.smokeT ?? 0) - dt;
+        if (a.smokeT <= 0 && sink < 3 && camDist2 < 300 * 300) {
+          a.smokeT = 0.12;
+          fx.wreckSmoke(mech.center(_v), sc);
+        }
+        continue;
+      }
+
+      // Airborne blend (1 = legs tucked; slamming stretches the legs down)
+      const tuckTarget = mech.grounded ? 0 : mech.slamming ? -0.4 : 1;
+      a.tuck = approach(a.tuck, tuckTarget, 9, dt);
+      a.crouch = approach(a.crouch, 0, 5, dt);
+      a.recoil[0] = approach(a.recoil[0], 0, 14, dt);
+      a.recoil[1] = approach(a.recoil[1], 0, 14, dt);
+      a.idle += dt;
+
+      const hs = Math.hypot(mech.vel.x, mech.vel.z);
+      const amp = Math.min(1, hs / mech.type.speed) * (1 - Math.min(1, Math.abs(a.tuck)));
+      const ph = mech.walkPhase;
+      const s = Math.sin(ph), c = Math.cos(ph);
+      const crouchBend = a.crouch * 0.7 + 0.12;
+      const air = a.tuck;
+
+      // Legs: hip swing, knee lift on the forward-swinging leg, feet kept flat
+      const hip0 = s * 0.55 * amp - crouchBend + air * 0.65;
+      const hip1 = -s * 0.55 * amp - crouchBend + air * 0.65;
+      const knee0 = -(Math.max(0, c) * 1.0 * amp) - crouchBend * 1.6 - air * 1.15;
+      const knee1 = -(Math.max(0, -c) * 1.0 * amp) - crouchBend * 1.6 - air * 1.15;
+      model.hips[0].rotation.x = hip0;
+      model.hips[1].rotation.x = hip1;
+      model.knees[0].rotation.x = knee0;
+      model.knees[1].rotation.x = knee1;
+      model.ankles[0].rotation.x = -(hip0 + knee0) * (mech.grounded ? 1 : 0.4);
+      model.ankles[1].rotation.x = -(hip1 + knee1) * (mech.grounded ? 1 : 0.4);
+
+      // Pelvis: double-frequency bob, side-to-side roll, crouch; breathing when idle
+      const bob = (0.5 - 0.5 * Math.cos(ph * 2)) * 0.28 * amp;
+      const breathe = Math.sin(a.idle * 1.7) * 0.06 * (1 - amp);
+      model.body.position.y = (bob + breathe - a.crouch * 1.3 - 0.12 * (1 - amp) * 0) * sc;
+      model.body.rotation.set(0, 0, 0);
+      model.legs.rotation.set(0, legYaw, s * 0.045 * amp);
+
+      // Torso: aim, counter-twist against the stride, lean into movement, recoil kick
+      const fwd = (mech.vel.x * -Math.sin(yaw) + mech.vel.z * -Math.cos(yaw)) / mech.type.speed;
+      a.lean = approach(a.lean, mech.grounded ? fwd * 0.09 : -0.12 * air, 6, dt);
+      const kick = (a.recoil[0] + a.recoil[1]) * 0.025;
+      model.torso.rotation.set(a.lean - kick, yaw + Math.sin(ph) * 0.07 * amp, -s * 0.03 * amp);
+      model.torso.position.y = 6.35 + Math.sin(a.idle * 1.7 + 0.6) * 0.04 * (1 - amp);
+
+      const gp = Math.max(-1.2, Math.min(1.2, pitch - a.lean));
+      for (let i = 0; i < 2; i++) {
+        model.guns[i].rotation.x = gp + a.recoil[i] * 0.08 + Math.sin(ph + i * Math.PI) * 0.02 * amp;
+        model.gunMeshes[i].position.z = a.recoil[i] * 0.7;
+      }
+
+      // Footstep dust
+      if (mech.grounded && amp > 0.35 && camDist2 < 140 * 140) {
+        const stepIdx = Math.floor(ph / Math.PI);
+        if (a.lastStep !== undefined && stepIdx !== a.lastStep) {
+          const side = stepIdx % 2 === 0 ? 1 : -1;
+          _w.set(Math.cos(legYaw) * side * 1.5 * sc, 0, -Math.sin(legYaw) * side * 1.5 * sc).add(mech.pos);
+          fx.step(_w, sc);
+        }
+        a.lastStep = stepIdx;
+      }
+
+      // Thruster flames while rising or slamming
+      if (!mech.grounded && (mech.vel.y > 1 || mech.slamming) && camDist2 < 260 * 260) {
+        model.root.updateMatrixWorld(true);
+        for (const n of model.nozzles) fx.thruster(n.getWorldPosition(_w), sc, mech.slamming ? 1.5 : 1);
       }
     }
   }
 
-  updatePoints() {
+  updatePoints(dt) {
     const neutral = new THREE.Color(0xf2f2f2);
     this.game.points.forEach((pt, i) => {
       const vis = this.pointVisuals[i];
       const teamIdx = pt.progress < 0 ? 0 : 1;
       const col = neutral.clone().lerp(new THREE.Color(CONFIG.teams[teamIdx].color), Math.abs(pt.progress));
-      vis.ringMat.color.copy(col);
+      vis.ringMat.color.copy(col).multiplyScalar(1.6);
+      vis.dashMat.color.copy(col).multiplyScalar(1.6);
       vis.discMat.color.copy(col);
-      vis.beamMat.color.copy(col);
+      vis.beamMat.color.copy(col).multiplyScalar(0.8);
       vis.labelMat.color.copy(pt.owner >= 0 ? new THREE.Color(CONFIG.teams[pt.owner].color).lerp(neutral, 0.3) : neutral);
       vis.discMat.opacity = pt.contested ? 0.2 + 0.12 * Math.sin(this.game.time * 8) : 0.12;
+      vis.dashes.rotation.y += dt * (pt.contested ? 1.2 : 0.25);
+      vis.beamMat.opacity = 0.28 + 0.06 * Math.sin(this.time * 2 + i);
     });
   }
 
@@ -239,9 +374,10 @@ export class View {
     const cam = this.camera;
     const mech = this.localPilot?.mech;
     if (!mech) {
-      // Overview before the first robot is deployed
+      // Overview before the first robot is deployed (slow drift)
       const sp = this.map.spawns[this.localPilot ? this.localPilot.team : 0];
-      cam.position.set(sp.x + 60, 70, sp.z - Math.sign(sp.z) * 10);
+      const t = this.time * 0.05;
+      cam.position.set(sp.x + 60 + Math.sin(t) * 20, 70, sp.z - Math.sign(sp.z) * 10);
       cam.lookAt(0, 0, 0);
     } else {
       _v.lerpVectors(mech.prevPos, mech.pos, alpha);
@@ -265,12 +401,16 @@ export class View {
       aimDirection(yaw, pitch, _dir);
       cam.lookAt(_v.copy(_eye).addScaledVector(_dir, 60));
     }
+    // Shake
+    const sh = this.effects.shakeOffset;
+    cam.position.add(sh);
+    cam.rotation.z += sh.x * 0.02;
+    this.effects.listener.copy(cam.position);
 
     // Shadow frustum follows the camera focus
     const focus = mech ? mech.pos : cam.position;
     this.sun.target.position.set(focus.x, 0, focus.z);
-    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIR, 300);
-    this.sky.position.copy(cam.position);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIR, 400);
   }
 
   // World position -> CSS pixel position (z > 1 means behind camera)
