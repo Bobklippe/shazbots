@@ -26,11 +26,18 @@ export function loadHD(renderer) {
       const [diff, nor, rough] = await Promise.all([tex(`${id}_diff.jpg`, true), tex(`${id}_nor.jpg`), tex(`${id}_rough.jpg`)]);
       sets[id] = { diff, nor, rough };
     }));
-    const hdr = await new RGBELoader().loadAsync(BASE + 'sky_2k.hdr');
-    hdr.mapping = THREE.EquirectangularReflectionMapping;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const env = pmrem.fromEquirectangular(hdr).texture;
-    pmrem.dispose();
+    // The HDR sky is optional: hosts that cannot serve .hdr fall back to the GitHub Pages copy,
+    // and if that fails too, HD keeps the procedural sky.
+    let hdr = null, env = null;
+    for (const url of [BASE + 'sky_2k.hdr', 'https://bobklippe.github.io/shazbots/assets/hd/sky_2k.hdr']) {
+      try { hdr = await new RGBELoader().loadAsync(url); break; } catch { /* try next */ }
+    }
+    if (hdr) {
+      hdr.mapping = THREE.EquirectangularReflectionMapping;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      env = pmrem.fromEquirectangular(hdr).texture;
+      pmrem.dispose();
+    }
     return { sets, hdr, env, aniso };
   })();
   return loading;

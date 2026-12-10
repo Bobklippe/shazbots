@@ -152,7 +152,7 @@ export class View {
         setRobotDetail(null);
         this.scene.background = null;
         this.scene.environment = this.proceduralEnv;
-        this.scene.environmentIntensity = this.envIntensityProc;
+        this.scene.environmentIntensity = this.envIntensityProc ?? this.scene.environmentIntensity;
         this.sky.visible = true;
         this.hdActive = false;
       }
@@ -166,12 +166,14 @@ export class View {
       detail.channel = 1;
       detail.needsUpdate = true;
       setRobotDetail(detail);
-      this.scene.background = hd.hdr;
-      this.scene.backgroundIntensity = 1.0;
-      this.envIntensityProc ??= this.scene.environmentIntensity;
-      this.scene.environment = hd.env;
-      this.scene.environmentIntensity = 0.4; // the photo sky contains the real sun: much brighter
-      this.sky.visible = false;
+      if (hd.hdr) {
+        this.scene.background = hd.hdr;
+        this.scene.backgroundIntensity = 1.0;
+        this.envIntensityProc ??= this.scene.environmentIntensity;
+        this.scene.environment = hd.env;
+        this.scene.environmentIntensity = 0.4; // the photo sky contains the real sun: much brighter
+        this.sky.visible = false;
+      }
       this.hdActive = true;
     }).catch((e) => console.warn('HD assets failed to load', e));
   }
