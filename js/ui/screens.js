@@ -2,6 +2,7 @@ import { CONFIG } from '../config.js';
 import { MECH_TYPES } from '../game/defs.js';
 import { QUALITY_LEVELS } from '../render/view.js';
 import { lookFactor } from '../input/input.js';
+import { enhanceSliders } from './sliders.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,13 +52,24 @@ export class Screens {
         saveSettings();
       });
     };
-    for (const [id, key] of [['look-x', 'touchLookX'], ['look-y', 'touchLookY']]) {
+    // Touch look sliders; when linked, both axes move together
+    const looks = [['look-x', 'touchLookX'], ['look-y', 'touchLookY']];
+    looks.forEach(([id, key], i) => {
       $(id).addEventListener('input', (e) => {
-        settings[key] = Number(e.target.value);
-        $(`${id}-val`).textContent = factorText(settings[key]);
+        const v = Number(e.target.value);
+        settings[key] = v;
+        if (settings.touchLookLinked) settings[looks[1 - i][1]] = v;
         saveSettings();
+        this.syncLook();
       });
-    }
+    });
+    $('look-link').addEventListener('click', () => {
+      settings.touchLookLinked = !settings.touchLookLinked;
+      if (settings.touchLookLinked) settings.touchLookY = settings.touchLookX;
+      saveSettings();
+      this.syncLook();
+    });
+    enhanceSliders();
     bindSlider('sens-mouse', 'lookSensitivityMouse', CONFIG.lookSensitivityMouse);
     bindSlider('volume', 'volume', 1);
   }
@@ -93,13 +105,20 @@ export class Screens {
 
   syncMenu() {
     for (const b of $('quality-options').children) b.classList.toggle('active', b.dataset.q === this.settings.quality);
-    for (const [id, key] of [['look-x', 'touchLookX'], ['look-y', 'touchLookY']]) {
-      $(id).value = this.settings[key];
-      $(`${id}-val`).textContent = factorText(this.settings[key]);
-    }
+    this.syncLook();
     $('sens-mouse').value = (this.settings.lookSensitivityMouse / CONFIG.lookSensitivityMouse).toFixed(2);
     $('volume').value = this.settings.volume;
     $('btn-selfdestruct').disabled = !(this.pilot && this.pilot.state === 'alive');
+  }
+
+  syncLook() {
+    const s = this.settings;
+    for (const [id, key] of [['look-x', 'touchLookX'], ['look-y', 'touchLookY']]) {
+      $(id).value = s[key];
+      $(`${id}-val`).textContent = factorText(s[key]);
+    }
+    $('look-link').classList.toggle('active', !!s.touchLookLinked);
+    $('look-link').textContent = s.touchLookLinked ? '🔗 Achsen gekoppelt' : '⛓︎ Achsen getrennt';
   }
 
   update(dt) {

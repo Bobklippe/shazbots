@@ -25,6 +25,7 @@ function loadSettings() {
     quality: isTouch ? 'medium' : 'high',
     touchLookX: 0,
     touchLookY: 0,
+    touchLookLinked: false,
     lookSensitivityMouse: CONFIG.lookSensitivityMouse,
     volume: 0.7,
   };

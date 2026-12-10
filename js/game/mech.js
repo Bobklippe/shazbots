@@ -128,9 +128,11 @@ export class Mech {
       if (al > maxA) { this.vel.x += (ax / al) * maxA; this.vel.z += (az / al) * maxA; }
       else { this.vel.x = tx; this.vel.z = tz; }
     } else {
-      // A little air control, but the jump keeps its momentum
+      // Some air control (stick relative to the view, like on the ground); the jump keeps its momentum
       this.vel.x += (rx * mx + fx * mz) * J.airControl * dt;
       this.vel.z += (rz * mx + fz * mz) * J.airControl * dt;
+      const hv = Math.hypot(this.vel.x, this.vel.z);
+      if (hv > J.airSpeed) { this.vel.x *= J.airSpeed / hv; this.vel.z *= J.airSpeed / hv; }
     }
 
     this.pos.x += this.vel.x * dt;
