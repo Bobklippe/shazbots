@@ -192,7 +192,7 @@ export class View {
       const pitch = useLocalAim ? this.controller.aimPitch : mech.pitch;
       model.torso.rotation.y = yaw;
       model.legs.rotation.y = lerpAngle(mech.prevLegYaw, mech.legYaw, alpha);
-      model.guns[0].rotation.x = model.guns[1].rotation.x = Math.max(-0.7, Math.min(0.6, pitch));
+      model.guns[0].rotation.x = model.guns[1].rotation.x = Math.max(-1.2, Math.min(1.2, pitch));
 
       if (mech.alive && !mech.grounded) {
         // Airborne: legs tucked
@@ -250,10 +250,13 @@ export class View {
         pitch = -0.4;
         dist *= 1.8;
       }
-      aimDirection(yaw, pitch, _dir);
+      // The camera orbits with a limited pitch (looking up it would dive under the ground),
+      // but always looks along the full aim direction.
+      aimDirection(yaw, Math.max(-1.45, Math.min(0.35, pitch)), _dir);
       const t = this.map.world.raySegment(_eye.x, _eye.y, _eye.z, -_dir.x * dist, -_dir.y * dist, -_dir.z * dist);
       if (t < 1) dist = Math.max(1.5, t * dist - 0.6);
       cam.position.copy(_eye).addScaledVector(_dir, -dist);
+      aimDirection(yaw, pitch, _dir);
       cam.lookAt(_v.copy(_eye).addScaledVector(_dir, 60));
     }
 

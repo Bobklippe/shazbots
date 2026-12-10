@@ -1,3 +1,6 @@
+// Almost exactly vertical (89°); exactly 90° would make the camera orientation undefined.
+export const MAX_PITCH = 1.553;
+
 // Local human pilot: turns device input into the same Command bots produce.
 export class PlayerController {
   constructor(input) {
@@ -17,7 +20,7 @@ export class PlayerController {
   frame() {
     const d = this.input.consumeLook();
     this.aimYaw -= d.x;
-    this.aimPitch = Math.max(-0.65, Math.min(0.55, this.aimPitch - d.y));
+    this.aimPitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.aimPitch - d.y));
   }
 
   requestSelfDestruct() {

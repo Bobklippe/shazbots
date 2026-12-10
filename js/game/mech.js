@@ -98,7 +98,7 @@ export class Mech {
     if (!this.alive) return;
 
     this.yaw = cmd.aimYaw;
-    this.pitch = Math.max(-0.7, Math.min(0.6, cmd.aimPitch));
+    this.pitch = Math.max(-1.553, Math.min(1.553, cmd.aimPitch));
 
     let mx = cmd.moveX, mz = cmd.moveZ;
     const len = Math.hypot(mx, mz);

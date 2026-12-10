@@ -23,8 +23,8 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 function loadSettings() {
   const s = {
     quality: isTouch ? 'medium' : 'high',
-    touchLookX: 0,
-    touchLookY: 0,
+    touchLookX: 5,
+    touchLookY: 3,
     touchLookLinked: false,
     lookSensitivityMouse: CONFIG.lookSensitivityMouse,
     volume: 0.7,
