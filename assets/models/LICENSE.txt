@@ -1,0 +1,2 @@
+strider.glb: generated with Meshy AI (https://www.meshy.ai) on the free plan, licensed CC BY 4.0.
+Attribution: "3D model created with Meshy AI". Shown in the game menu.

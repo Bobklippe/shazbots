@@ -7,17 +7,23 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // (torso / thighs / shins / feet) and the parts are hung on the procedural model's joints.
 // That keeps every existing animation (stride, crouch, aim, inertia) working with any model.
 
-const URL = 'assets/models/strider.glb';
+// Second URL: hosts that cannot serve .glb (the artifact) load the GitHub Pages copy
+const URLS = ['assets/models/strider.glb', 'https://bobklippe.github.io/shazbots/assets/models/strider.glb'];
 const HEIGHT = 10; // model units of the procedural rig (feet at y = 0, top at ~10)
+// FLIP: turn the model around if the generator exports it facing +z (ours face -z)
+const FLIP = false;
 const HIP_Y = 5.5, KNEE_Y = 2.8, ANKLE_Y = 0.5, TORSO_Y = 6.35, SPLIT_Y = 5.6;
 
 let loading = null;
 
 export function loadMechGLB() {
-  loading ??= new GLTFLoader().loadAsync(URL).then((gltf) => prepare(gltf.scene)).catch((e) => {
-    console.warn('Robot model not available', e);
+  loading ??= (async () => {
+    for (const url of URLS) {
+      try { return prepare((await new GLTFLoader().loadAsync(url)).scene); } catch { /* try next */ }
+    }
+    console.warn('Robot model not available');
     return null;
-  });
+  })();
   return loading;
 }
 
@@ -36,13 +42,13 @@ function prepare(scene) {
   let geo = geos.length > 1 ? mergeGeometries(geos) : geos[0];
   if (!geo.attributes.normal) geo.computeVertexNormals();
 
-  // Normalise: feet on y = 0, centred, height = HEIGHT, facing -z (generators usually face +z)
+  // Normalise: feet on y = 0, centred, height = HEIGHT, facing -z
   geo.computeBoundingBox();
   let bb = geo.boundingBox;
   const s = HEIGHT / (bb.max.y - bb.min.y);
   geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
   geo.scale(s, s, s);
-  geo.rotateY(Math.PI);
+  if (FLIP) geo.rotateY(Math.PI);
 
   // Leg pivot x: mean x of each side below the knees
   const pos = geo.attributes.position;
@@ -90,9 +96,10 @@ const teamMats = new Map();
 function teamMaterial(base, teamColor, titan) {
   const key = `${teamColor}|${titan}`;
   if (!teamMats.has(key)) {
-    const m = base.clone();
+    // Untextured models (free generator tiers) get our own glossy armour paint
+    const m = base.map ? base.clone() : new THREE.MeshStandardMaterial({ roughness: 0.36, metalness: 0.45 });
     // subtle team tint plus a faint team glow so sides stay readable
-    m.color = new THREE.Color(0xffffff).lerp(new THREE.Color(teamColor), 0.22);
+    m.color = new THREE.Color(base.map ? 0xffffff : 0xcdd1d6).lerp(new THREE.Color(teamColor), 0.22);
     if (titan) m.color.multiplyScalar(0.75);
     m.emissive = new THREE.Color(teamColor).multiplyScalar(0.06);
     teamMats.set(key, m);

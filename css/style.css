@@ -426,3 +426,4 @@ input[type=range] { touch-action: none; cursor: pointer; }
 
 /* Subtle cinematic vignette over the 3D view (CSS, no GPU cost) */
 #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(10,14,22,0.38) 100%); }
+.credits { font-size: 11px; opacity: 0.55; margin: 10px 0 0; text-align: center; }
