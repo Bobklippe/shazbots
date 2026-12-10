@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { loadHD, applyHD, revertHD } from './hdAssets.js';
-import { loadMechGLB, skinModel } from './glbMech.js';
+import { loadMechGLB, skinModel, setGlbDetail } from './glbMech.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { aimDirection } from '../input/command.js';
@@ -195,6 +195,7 @@ export class View {
       detail.channel = 1;
       detail.needsUpdate = true;
       setRobotDetail(detail);
+      setGlbDetail(hd.sets.metal_plate);
       if (hd.hdr) {
         this.scene.background = hd.hdr;
         this.scene.backgroundIntensity = 1.0;
