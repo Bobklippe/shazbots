@@ -34,6 +34,7 @@ export class PlayerController {
     cmd.aimPitch = this.aimPitch;
     cmd.fire[0] = this.input.fire(0);
     cmd.fire[1] = this.input.fire(1);
+    if (this.input.consumeJump()) cmd.jump = true;
     if (this.selfDestructPulse) {
       cmd.selfDestruct = true;
       this.selfDestructPulse = false;

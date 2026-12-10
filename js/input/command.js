@@ -5,8 +5,9 @@
 //   aimPitch      : absolute pitch in radians (positive = up)
 //   fire[g]       : weapon group g held
 //   selfDestruct  : one-tick pulse; starts (or cancels) the self-destruct countdown
+//   jump          : one-tick pulse; high arc jump in the stick direction
 export function createCommand() {
-  return { moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, fire: [false, false], selfDestruct: false };
+  return { moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, fire: [false, false], selfDestruct: false, jump: false };
 }
 
 export function aimDirection(yaw, pitch, out) {

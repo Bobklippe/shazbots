@@ -158,6 +158,17 @@ export class View {
     game.on('fired', (mech, weapon) => {
       this.effects.spawn(mech.muzzle(weapon, _v), 0xffd27a, 0.5 * mech.scale, 0.9 * mech.scale, 0.05);
     });
+    game.on('jumped', (mech) => {
+      // Thruster blast under the feet
+      _v.copy(mech.pos);
+      _v.y += 1.5 * mech.scale;
+      this.effects.spawn(_v, 0x9fdcff, 1.5 * mech.scale, 6 * mech.scale, 0.35);
+      this.effects.spawn(_v, 0xfff1c4, 1 * mech.scale, 3.5 * mech.scale, 0.2);
+    });
+    game.on('landed', (mech, speed) => {
+      if (speed < 8) return;
+      this.effects.spawn(mech.pos, 0xd8cbb0, 2 * mech.scale, 9 * mech.scale, 0.45, 0.55);
+    });
   }
 
   render(alpha, dt) {
@@ -183,7 +194,12 @@ export class View {
       model.legs.rotation.y = lerpAngle(mech.prevLegYaw, mech.legYaw, alpha);
       model.guns[0].rotation.x = model.guns[1].rotation.x = Math.max(-0.7, Math.min(0.6, pitch));
 
-      if (mech.alive) {
+      if (mech.alive && !mech.grounded) {
+        // Airborne: legs tucked
+        model.hips[0].rotation.x = model.hips[1].rotation.x = 0.45;
+        model.knees[0].rotation.x = model.knees[1].rotation.x = -0.9;
+        model.body.position.y = 0;
+      } else if (mech.alive) {
         const amp = Math.min(1, Math.hypot(mech.vel.x, mech.vel.z) / mech.type.speed);
         const ph = mech.walkPhase;
         const s = Math.sin(ph), c = Math.cos(ph);
@@ -194,7 +210,7 @@ export class View {
         model.body.position.y = Math.abs(c) * 0.25 * mech.scale * amp;
       } else {
         const sink = Math.max(0, this.game.time - mech.diedAt - 6);
-        model.root.position.y = -sink * 0.9 * mech.scale;
+        model.root.position.y -= sink * 0.9 * mech.scale;
       }
     }
   }
@@ -223,7 +239,7 @@ export class View {
       cam.lookAt(0, 0, 0);
     } else {
       _v.lerpVectors(mech.prevPos, mech.pos, alpha);
-      _eye.set(_v.x, mech.pos.y + mech.height * 1.22, _v.z);
+      _eye.set(_v.x, _v.y + mech.height * 1.22, _v.z);
       let yaw, pitch, dist = mech.height * 2.1;
       if (mech.alive) {
         yaw = this.controller.aimYaw;

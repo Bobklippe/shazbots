@@ -64,6 +64,8 @@ export class AudioSystem {
       }
     });
     game.on('mechDestroyed', (mech) => this.explosion(mech.center(_v), mech.scale));
+    game.on('jumped', (mech) => this.jumpThrust(mech.pos, mech.scale, isLocal(mech)));
+    game.on('landed', (mech, speed) => { if (speed > 8) this.landing(mech.pos, mech.scale, isLocal(mech)); });
     game.on('pointOwner', (pt) => {
       if (pt.owner === localPilot.team) this.chime([660, 880, 1320]);
       else if (pt.owner >= 0) this.chime([520, 390, 260]);
@@ -217,6 +219,23 @@ export class AudioSystem {
     this.tone(o, t, 0.22, 'sine', low ? 55 : 80, low ? 28 : 38, 0.7);
     this.noiseBurst(o, t, 0.14, 'lowpass', low ? 260 : 400, 0.6, 0.35);
     this.tone(o, t + 0.03, 0.08, 'triangle', 320, 260, 0.05); // metal clank
+  }
+
+  jumpThrust(pos, scale, own) {
+    const o = this.out(own ? null : pos, 0.9, own ? 0.6 : 0.9);
+    if (!o) return;
+    const t = this.ctx.currentTime;
+    this.noiseBurst(o, t, 0.8, 'bandpass', 300, 0.8, 0.8, 1600);
+    this.tone(o, t, 0.6, 'sawtooth', scale > 1.2 ? 45 : 60, 120, 0.15, 0.05);
+  }
+
+  landing(pos, scale, own) {
+    const o = this.out(own ? null : pos, 0.8, own ? 0.7 : 1);
+    if (!o) return;
+    const t = this.ctx.currentTime;
+    this.tone(o, t, 0.5, 'sine', scale > 1.2 ? 50 : 70, 24, 1);
+    this.noiseBurst(o, t, 0.45, 'lowpass', 700, 0.6, 0.7, 120);
+    this.tone(o, t + 0.02, 0.15, 'triangle', 260, 180, 0.1); // metal
   }
 
   hitTick() {

@@ -2,6 +2,10 @@
 // The wheel centre fires all weapons, the ring segments fire single weapon groups. Holding fires;
 // dragging while holding turns the view. Dragging on free space on the right turns the view too.
 // The stick rests at its layout position; touching elsewhere on the left side moves it there.
+// The jump button jumps on touch; dragging from it turns the view like free space does.
+import { CONFIG } from '../config.js';
+import { lookFactor } from './input.js';
+
 const DEAD_ZONE = 0.12;
 const WHEEL_CENTER = 0.56; // inner radius of the ring, as fraction of the wheel radius
 
@@ -10,6 +14,7 @@ export function setupTouch(input) {
   const base = document.getElementById('stick-base');
   const knob = document.getElementById('stick-knob');
   const wheel = document.getElementById('wheel');
+  const jump = document.getElementById('jump-btn');
   const parts = {
     all: document.getElementById('wheel-center'),
     0: document.getElementById('wheel-seg-0'),
@@ -17,7 +22,8 @@ export function setupTouch(input) {
   };
   const pointers = new Map(); // pointerId -> { kind, x, y, ox, oy, travel, part, groups }
 
-  const sens = () => input.settings.lookSensitivityTouch;
+  const sensX = () => CONFIG.lookSensitivityTouch * lookFactor(input.settings.touchLookX);
+  const sensY = () => CONFIG.lookSensitivityTouch * lookFactor(input.settings.touchLookY);
   const editing = () => document.body.classList.contains('editing');
   const capture = (el, id) => { try { el.setPointerCapture(id); } catch { /* synthetic or already released */ } };
 
@@ -101,7 +107,7 @@ export function setupTouch(input) {
     if (p.kind === 'stick') {
       updateStick(p, e.clientX, e.clientY);
     } else {
-      input.addLook(e.clientX - p.x, e.clientY - p.y, sens());
+      input.addLook((e.clientX - p.x) * sensX(), (e.clientY - p.y) * sensY());
       p.x = e.clientX;
       p.y = e.clientY;
     }
@@ -113,9 +119,21 @@ export function setupTouch(input) {
     pointers.delete(e.pointerId);
     if (p.kind === 'stick') resetStick();
     if (p.kind === 'fire') syncFire();
+    if (p.jump) jump.classList.remove('pressed');
   }
 
-  for (const el of [layer, wheel]) {
+  jump.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || editing()) return;
+    input.setTouchMode(true);
+    e.preventDefault();
+    e.stopPropagation();
+    capture(jump, e.pointerId);
+    input.pressJump();
+    jump.classList.add('pressed');
+    pointers.set(e.pointerId, { kind: 'look', jump: true, x: e.clientX, y: e.clientY });
+  });
+
+  for (const el of [layer, wheel, jump]) {
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onUp);
@@ -127,6 +145,7 @@ export function setupTouch(input) {
       pointers.clear();
       resetStick();
       syncFire();
+      jump.classList.remove('pressed');
     },
   };
 }

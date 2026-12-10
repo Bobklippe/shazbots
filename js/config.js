@@ -20,6 +20,9 @@ export const CONFIG = {
   captureRatePerMech: 1 / 7, // progress per second per robot (progress range -1..1)
   selfDestructDelay: 3,
 
+  // High arc jump (all robots and titans): ~25 m apex, ~110 m range on flat ground.
+  jump: { up: 32, forward: 36, gravity: 21, airControl: 8, cooldown: 2 },
+
   mapSeed: 1337,
 
   teams: [

@@ -33,14 +33,26 @@
       <text id="titan-pct" x="50" y="50">0%</text>
       <text class="sub" x="50" y="70">TITAN</text>
     </svg>
+    <svg id="jump-btn" class="tctl" data-layout="jump" viewBox="0 0 100 100">
+      <circle class="ring" cx="50" cy="50" r="45"></circle>
+      <path class="arc" d="M24 66 Q50 4 76 66"></path>
+      <path class="head" d="M66 52 L78 70 L58 68 Z"></path>
+      <path class="base" d="M30 78 H70"></path>
+    </svg>
     <svg id="wheel" class="tctl" data-layout="wheel" viewBox="0 0 200 200">
+      <defs>
+        <clipPath id="clip-seg-0"><path d="M82.99 196.51 A98 98 0 0 1 82.99 3.49 L89.58 40.91 A60 60 0 0 0 89.58 159.09 Z"></path></clipPath>
+        <clipPath id="clip-seg-1"><path d="M117.01 3.49 A98 98 0 0 1 117.01 196.51 L110.42 159.09 A60 60 0 0 0 110.42 40.91 Z"></path></clipPath>
+      </defs>
       <g id="wheel-seg-0" class="seg">
         <path d="M82.99 196.51 A98 98 0 0 1 82.99 3.49 L89.58 40.91 A60 60 0 0 0 89.58 159.09 Z"></path>
+        <rect id="mag-0" class="mag" x="0" y="4" width="100" height="192" clip-path="url(#clip-seg-0)"></rect>
         <text class="num" x="22" y="92">1</text>
         <text id="ammo-0" class="ammo" x="22" y="116"></text>
       </g>
       <g id="wheel-seg-1" class="seg">
         <path d="M117.01 3.49 A98 98 0 0 1 117.01 196.51 L110.42 159.09 A60 60 0 0 0 110.42 40.91 Z"></path>
+        <rect id="mag-1" class="mag" x="100" y="4" width="100" height="192" clip-path="url(#clip-seg-1)"></rect>
         <text class="num" x="178" y="92">2</text>
         <text id="ammo-1" class="ammo" x="178" y="116"></text>
       </g>
@@ -82,7 +94,7 @@
   <div id="select-screen" class="screen hidden">
     <h1 id="select-title">Wähle deinen Roboter</h1>
     <div id="robot-cards"></div>
-    <p class="hint">PC: WASD laufen · Maus zielen · LMB/RMB feuern · K Selbstzerstörung · Esc Menü</p>
+    <p class="hint">PC: WASD laufen · Maus zielen · LMB/RMB feuern · Leertaste Sprung · K Selbstzerstörung · Esc Menü</p>
   </div>
 
   <div id="menu-screen" class="screen hidden">
@@ -92,8 +104,10 @@
       <div id="quality-options" class="seg"></div>
       <label for="volume">Lautstärke</label>
       <input id="volume" type="range" min="0" max="1" step="0.05">
-      <label for="sens-touch">Touch-Empfindlichkeit</label>
-      <input id="sens-touch" type="range" min="0.3" max="2.5" step="0.05">
+      <label for="look-x">Touch: Drehen links/rechts</label>
+      <div class="scale"><div class="scale-row"><input id="look-x" type="range" min="-5" max="5" step="0.1"><output id="look-x-val"></output></div><div class="ticks"><span>-5</span><span>-4</span><span>-3</span><span>-2</span><span>-1</span><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div></div>
+      <label for="look-y">Touch: Schauen hoch/runter</label>
+      <div class="scale"><div class="scale-row"><input id="look-y" type="range" min="-5" max="5" step="0.1"><output id="look-y-val"></output></div><div class="ticks"><span>-5</span><span>-4</span><span>-3</span><span>-2</span><span>-1</span><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div></div>
       <label for="sens-mouse">Maus-Empfindlichkeit</label>
       <input id="sens-mouse" type="range" min="0.3" max="2.5" step="0.05">
     </div>

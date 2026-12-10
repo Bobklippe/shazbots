@@ -4,6 +4,7 @@ export const LAYOUT_ELEMENTS = {
   stick: { label: 'Bewegung', x: 0.135, y: 0.74, size: 0.34 },
   wheel: { label: 'Waffen', x: 0.875, y: 0.72, size: 0.46 },
   titan: { label: 'Titan', x: 0.715, y: 0.83, size: 0.15 },
+  jump: { label: 'Sprung', x: 0.905, y: 0.34, size: 0.19 },
 };
 
 export const DEFAULT_OPACITY = 0.85;

@@ -101,7 +101,7 @@ export class Game {
       if (free) break;
     }
     const mech = new Mech(this.nextId++, type, pilot.team, pilot, x, z, sp.yaw);
-    this.world.resolveCircle(mech.pos, mech.radius);
+    this.world.resolveCircle(mech.pos, mech.radius, mech.height);
     mech.prevPos.copy(mech.pos);
     this.mechs.push(mech);
     pilot.mech = mech;
@@ -129,6 +129,7 @@ export class Game {
         p.controller.update(p, this, dt);
         p.mech.step(dt, p.cmd, this);
         p.cmd.selfDestruct = false;
+        p.cmd.jump = false;
         if (p.mech.alive) this.addTitanCharge(p, CONFIG.titanChargePerSecond * dt);
       } else if (p.state === 'dead') {
         p.stateT -= dt;
@@ -194,12 +195,13 @@ export class Game {
         const min = a.radius + b.radius;
         const d2 = dx * dx + dz * dz;
         if (d2 >= min * min) continue;
+        if (a.pos.y >= b.pos.y + b.height * 0.8 || b.pos.y >= a.pos.y + a.height * 0.8) continue; // jumping over
         const d = Math.sqrt(d2) || 0.01;
         const push = (min - d) / 2 / d;
         a.pos.x -= dx * push; a.pos.z -= dz * push;
         b.pos.x += dx * push; b.pos.z += dz * push;
-        this.world.resolveCircle(a.pos, a.radius);
-        this.world.resolveCircle(b.pos, b.radius);
+        this.world.resolveCircle(a.pos, a.radius, a.height);
+        this.world.resolveCircle(b.pos, b.radius, b.height);
       }
     }
   }

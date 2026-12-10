@@ -1,8 +1,15 @@
 import { CONFIG } from '../config.js';
 import { MECH_TYPES } from '../game/defs.js';
 import { QUALITY_LEVELS } from '../render/view.js';
+import { lookFactor } from '../input/input.js';
 
 const $ = (id) => document.getElementById(id);
+
+// Readout for the look sensitivity scale, e.g. "×2.5" or "÷3.0"
+function factorText(v) {
+  const f = lookFactor(v);
+  return f >= 1 ? `×${f.toFixed(1)}` : `÷${(1 / f).toFixed(1)}`;
+}
 
 // Robot selection, pause menu and end screen.
 export class Screens {
@@ -44,7 +51,13 @@ export class Screens {
         saveSettings();
       });
     };
-    bindSlider('sens-touch', 'lookSensitivityTouch', CONFIG.lookSensitivityTouch);
+    for (const [id, key] of [['look-x', 'touchLookX'], ['look-y', 'touchLookY']]) {
+      $(id).addEventListener('input', (e) => {
+        settings[key] = Number(e.target.value);
+        $(`${id}-val`).textContent = factorText(settings[key]);
+        saveSettings();
+      });
+    }
     bindSlider('sens-mouse', 'lookSensitivityMouse', CONFIG.lookSensitivityMouse);
     bindSlider('volume', 'volume', 1);
   }
@@ -80,7 +93,10 @@ export class Screens {
 
   syncMenu() {
     for (const b of $('quality-options').children) b.classList.toggle('active', b.dataset.q === this.settings.quality);
-    $('sens-touch').value = (this.settings.lookSensitivityTouch / CONFIG.lookSensitivityTouch).toFixed(2);
+    for (const [id, key] of [['look-x', 'touchLookX'], ['look-y', 'touchLookY']]) {
+      $(id).value = this.settings[key];
+      $(`${id}-val`).textContent = factorText(this.settings[key]);
+    }
     $('sens-mouse').value = (this.settings.lookSensitivityMouse / CONFIG.lookSensitivityMouse).toFixed(2);
     $('volume').value = this.settings.volume;
     $('btn-selfdestruct').disabled = !(this.pilot && this.pilot.state === 'alive');

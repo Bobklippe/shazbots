@@ -17,7 +17,8 @@ export class Hud {
       hit: $('hitmarker'), dmg: $('damage-flash'), labels: $('labels'), feed: $('feed'),
       banner: $('banner'), sd: $('selfdestruct'), ammo: $('ammo'),
       fireAmmo: [$('ammo-0'), $('ammo-1')],
-      titanGauge: $('titan-gauge'), titanArc: $('titan-arc'), titanPct: $('titan-pct'),
+      mag: [$('mag-0'), $('mag-1')], seg: [$('wheel-seg-0'), $('wheel-seg-1')],
+      jumpBtn: $('jump-btn'), titanGauge: $('titan-gauge'), titanArc: $('titan-arc'), titanPct: $('titan-pct'),
     };
     this.minimap = $('minimap');
     this.mctx = this.minimap.getContext('2d');
@@ -189,8 +190,19 @@ export class Hud {
       this.el.hpFill.style.width = `${(hp / mech.maxHp) * 100}%`;
       this.el.hpText.textContent = `${Math.ceil(hp)} / ${mech.maxHp}`;
       const groups = [0, 1].map((g) => mech.weapons.filter((w) => w.group === g));
-      const ammoText = groups.map((ws) => {
+      const ammoText = groups.map((ws, g) => {
         const reloading = ws.some((w) => w.reloadT > 0);
+        // Magazine fill: rounds left, or reload progress while reloading
+        let frac = 0;
+        if (ws.length) {
+          frac = reloading
+            ? Math.min(...ws.filter((w) => w.reloadT > 0).map((w) => 1 - w.reloadT / w.def.reload))
+            : ws.reduce((s, w) => s + w.ammo, 0) / ws.reduce((s, w) => s + w.def.magazine, 0);
+        }
+        const h = 192 * Math.max(0, Math.min(1, frac));
+        this.el.mag[g].setAttribute('y', (196 - h).toFixed(1));
+        this.el.mag[g].setAttribute('height', h.toFixed(1));
+        this.el.seg[g].classList.toggle('reloading', reloading);
         return reloading ? '↻' : `${ws.reduce((s, w) => s + w.ammo, 0)}`;
       });
       this.el.fireAmmo[0].textContent = ammoText[0];
@@ -208,6 +220,7 @@ export class Hud {
     this.el.titanArc.style.strokeDashoffset = `${263.9 * (1 - charge)}`;
     this.el.titanPct.textContent = p.titanUsed ? '–' : `${Math.floor(charge * 100)}%`;
     this.el.titanGauge.classList.toggle('ready', p.titanReady());
+    this.el.jumpBtn.classList.toggle('cooldown', !!mech && mech.alive && (mech.jumpCooldown > 0 || !mech.grounded));
 
     this.drawMinimap();
   }

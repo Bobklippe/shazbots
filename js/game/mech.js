@@ -57,6 +57,8 @@ export class Mech {
     this.alive = true;
     this.diedAt = 0;
     this.selfDestructT = -1;
+    this.grounded = true;
+    this.jumpCooldown = 0;
     this.weapons = type.weapons.map((w) => new Weapon(WEAPON_TYPES[w.weapon], w.mount, w.group));
     this.visibleEnemies = [];
     this.spotted = [-99, -99]; // last time seen by team 0 / 1
@@ -103,22 +105,66 @@ export class Mech {
     if (len > 1) { mx /= len; mz /= len; }
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-    const speed = this.type.speed * (mz < -0.1 ? 0.7 : 1);
-    const tx = (rx * mx + fx * mz) * speed, tz = (rz * mx + fz * mz) * speed;
-    const ax = tx - this.vel.x, az = tz - this.vel.z;
-    const al = Math.hypot(ax, az), maxA = this.type.accel * dt;
-    if (al > maxA) { this.vel.x += (ax / al) * maxA; this.vel.z += (az / al) * maxA; }
-    else { this.vel.x = tx; this.vel.z = tz; }
+    const J = CONFIG.jump;
+    const world = game.world;
+    this.jumpCooldown -= dt;
+
+    if (cmd.jump && this.grounded && this.jumpCooldown <= 0) {
+      // Jump in the stick direction, or straight ahead without input
+      let jx = rx * mx + fx * mz, jz = rz * mx + fz * mz;
+      const jl = Math.hypot(jx, jz);
+      if (jl < 0.2) { jx = fx; jz = fz; } else { jx /= jl; jz /= jl; }
+      this.vel.set(jx * J.forward, J.up, jz * J.forward);
+      this.grounded = false;
+      this.jumpCooldown = J.cooldown;
+      game.emit('jumped', this);
+    }
+
+    if (this.grounded) {
+      const speed = this.type.speed * (mz < -0.1 ? 0.7 : 1);
+      const tx = (rx * mx + fx * mz) * speed, tz = (rz * mx + fz * mz) * speed;
+      const ax = tx - this.vel.x, az = tz - this.vel.z;
+      const al = Math.hypot(ax, az), maxA = this.type.accel * dt;
+      if (al > maxA) { this.vel.x += (ax / al) * maxA; this.vel.z += (az / al) * maxA; }
+      else { this.vel.x = tx; this.vel.z = tz; }
+    } else {
+      // A little air control, but the jump keeps its momentum
+      this.vel.x += (rx * mx + fx * mz) * J.airControl * dt;
+      this.vel.z += (rz * mx + fz * mz) * J.airControl * dt;
+    }
 
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
-    game.world.resolveCircle(this.pos, this.radius);
+    world.resolveCircle(this.pos, this.radius, this.height);
     // Velocity after collision (so sliding along walls is reflected)
     this.vel.x = (this.pos.x - this.prevPos.x) / dt;
     this.vel.z = (this.pos.z - this.prevPos.z) / dt;
 
+    // Vertical: walk off edges, fall, hit ceilings, land on roofs
+    const foot = this.radius * 0.6;
+    if (this.grounded) {
+      const ground = world.groundHeight(this.pos.x, this.pos.z, foot, this.pos.y);
+      if (this.pos.y - ground > 0.3) this.grounded = false;
+      else this.pos.y = ground;
+    }
+    if (!this.grounded) {
+      this.vel.y -= J.gravity * dt;
+      this.pos.y += this.vel.y * dt;
+      if (this.vel.y > 0) {
+        const ceiling = world.ceilingHeight(this.pos.x, this.pos.z, foot, this.prevPos.y + this.height);
+        if (this.pos.y + this.height > ceiling) { this.pos.y = ceiling - this.height; this.vel.y = 0; }
+      }
+      const ground = world.groundHeight(this.pos.x, this.pos.z, foot, this.prevPos.y);
+      if (this.pos.y <= ground) {
+        this.pos.y = ground;
+        this.grounded = true;
+        game.emit('landed', this, -this.vel.y);
+        this.vel.y = 0;
+      }
+    }
+
     // Legs face the walking direction; walking backwards keeps them facing forward.
-    const hs = Math.hypot(this.vel.x, this.vel.z);
+    const hs = this.grounded ? Math.hypot(this.vel.x, this.vel.z) : 0;
     if (hs > 0.8) {
       let target = Math.atan2(-this.vel.x, -this.vel.z);
       let backwards = false;

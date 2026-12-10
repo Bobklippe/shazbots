@@ -2,7 +2,15 @@
 // Boxes whose bottom is above OVERHEAD_Y (e.g. bridge decks) do not block walking.
 export const OVERHEAD_Y = 4;
 
+// Height a robot can step onto without jumping.
+export const STEP = 0.6;
+
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+function circleHitsRect(x, z, r, b) {
+  const dx = x - clamp(x, b.minX, b.maxX), dz = z - clamp(z, b.minZ, b.maxZ);
+  return dx * dx + dz * dz < r * r;
+}
 
 // Slab test of segment o -> o + d against box b. Returns fraction t of first hit or Infinity.
 export function segmentBox(ox, oy, oz, dx, dy, dz, b, tMax = 1) {
@@ -74,13 +82,34 @@ export class CollisionWorld {
     return this.raySegment(ax, ay, az, bx - ax, by - ay, bz - az) < 1;
   }
 
-  // Pushes a vertical cylinder (circle on XZ) out of all ground-standing boxes and keeps it in bounds.
-  resolveCircle(pos, r) {
+  // Highest surface below the feet (box tops at most STEP above them, else the ground).
+  groundHeight(x, z, r, feetY) {
+    let best = 0;
+    for (const b of this.boxes) {
+      if (b.maxY > feetY + STEP || b.maxY <= best) continue;
+      if (circleHitsRect(x, z, r, b)) best = b.maxY;
+    }
+    return best;
+  }
+
+  // Lowest box bottom above the head (Infinity if open sky).
+  ceilingHeight(x, z, r, headY) {
+    let best = Infinity;
+    for (const b of this.boxes) {
+      if (b.minY < headY - 0.05 || b.minY >= best) continue;
+      if (circleHitsRect(x, z, r, b)) best = b.minY;
+    }
+    return best;
+  }
+
+  // Pushes a vertical cylinder (feet at pos.y, given height) sideways out of the boxes it
+  // overlaps vertically and keeps it in bounds. Boxes below the feet or above the head are ignored.
+  resolveCircle(pos, r, height = 10) {
     const boxes = this.boxes;
     for (let iter = 0; iter < 2; iter++) {
       for (let i = 0; i < boxes.length; i++) {
         const b = boxes[i];
-        if (b.minY > OVERHEAD_Y) continue;
+        if (b.maxY <= pos.y + STEP || b.minY >= pos.y + height * 0.9) continue;
         if (pos.x + r < b.minX || pos.x - r > b.maxX || pos.z + r < b.minZ || pos.z - r > b.maxZ) continue;
         const cx = clamp(pos.x, b.minX, b.maxX), cz = clamp(pos.z, b.minZ, b.maxZ);
         const dx = pos.x - cx, dz = pos.z - cz;

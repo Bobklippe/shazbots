@@ -19,7 +19,8 @@ export function setupDesktop(input, canvas, { onUnlock, onSelfDestruct, canLock 
 
   document.addEventListener('mousemove', (e) => {
     if (!locked()) return;
-    input.addLook(e.movementX, e.movementY, input.settings.lookSensitivityMouse);
+    const s = input.settings.lookSensitivityMouse;
+    input.addLook(e.movementX * s, e.movementY * s);
   });
 
   document.addEventListener('pointerlockchange', () => {
@@ -33,6 +34,7 @@ export function setupDesktop(input, canvas, { onUnlock, onSelfDestruct, canLock 
     if (e.code === 'Tab') e.preventDefault();
     if (e.repeat) return;
     if (e.code === 'KeyK' && locked()) onSelfDestruct();
+    if (e.code === 'Space' && locked()) input.pressJump();
     input.keys.add(e.code);
   });
   window.addEventListener('keyup', (e) => input.keys.delete(e.code));
