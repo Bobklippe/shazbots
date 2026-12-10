@@ -1,0 +1,348 @@
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { MECH_TYPES } from './defs.js';
+import { Mech } from './mech.js';
+import { segmentBox } from '../core/collision.js';
+import { createCommand, aimDirection } from '../input/command.js';
+
+const _eye = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _aim = new THREE.Vector3();
+const _muz = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _box = {};
+
+export class Pilot {
+  constructor(id, { name, team, controller, hangar, isLocal = false, isBot = false }) {
+    this.id = id;
+    this.name = name;
+    this.team = team;
+    this.controller = controller;
+    this.isLocal = isLocal;
+    this.isBot = isBot;
+    this.hangar = hangar.map((type) => ({ type, alive: true }));
+    this.titanType = CONFIG.titanType;
+    this.titanUsed = false;
+    this.titanCharge = 0;
+    this.mech = null;
+    this.slot = null;
+    this.state = 'selecting'; // selecting | alive | dead | out
+    this.stateT = 0;
+    this.cmd = createCommand();
+    this.kills = 0;
+    this.deaths = 0;
+  }
+
+  titanReady() {
+    return !this.titanUsed && this.titanCharge >= 1;
+  }
+
+  hasRobotsLeft() {
+    return this.hangar.some((h) => h.alive) || this.titanReady();
+  }
+}
+
+// Authoritative match simulation. Renderer-agnostic: it only emits events.
+export class Game {
+  constructor(map) {
+    this.map = map;
+    this.world = map.world;
+    this.nav = map.nav;
+    this.time = 0;
+    this.mechs = [];
+    this.pilots = [];
+    this.projectiles = [];
+    this.points = map.capturePoints.map((p) => ({ ...p, owner: -1, progress: 0, contested: false, counts: [0, 0] }));
+    this.score = [0, 0];
+    this.scoreAcc = 0;
+    this.over = false;
+    this.winner = -1;
+    this.nextId = 1;
+    this.visTimer = 0;
+    this.listeners = {};
+  }
+
+  on(evt, fn) {
+    (this.listeners[evt] ||= []).push(fn);
+  }
+
+  emit(evt, ...args) {
+    const l = this.listeners[evt];
+    if (l) for (const fn of l) fn(...args);
+  }
+
+  addPilot(opts) {
+    const p = new Pilot(this.nextId++, opts);
+    this.pilots.push(p);
+    return p;
+  }
+
+  // slot: hangar index or 'titan'. Used by UI, bots and (later) network alike.
+  requestSpawn(pilot, slot) {
+    if (pilot.state !== 'selecting' || this.over) return false;
+    let typeId;
+    if (slot === 'titan') {
+      if (!pilot.titanReady()) return false;
+      typeId = pilot.titanType;
+      pilot.titanUsed = true;
+    } else {
+      const h = pilot.hangar[slot];
+      if (!h || !h.alive) return false;
+      typeId = h.type;
+    }
+    const type = MECH_TYPES[typeId];
+    const sp = this.map.spawns[pilot.team];
+    let x = sp.x, z = sp.z;
+    for (let tries = 0; tries < 20; tries++) {
+      x = sp.x + (Math.random() - 0.5) * sp.width;
+      z = sp.z + (Math.random() - 0.5) * 12;
+      const free = this.mechs.every((m) => !m.alive || Math.hypot(m.pos.x - x, m.pos.z - z) > m.radius + type.radius + 2);
+      if (free) break;
+    }
+    const mech = new Mech(this.nextId++, type, pilot.team, pilot, x, z, sp.yaw);
+    this.world.resolveCircle(mech.pos, mech.radius);
+    mech.prevPos.copy(mech.pos);
+    this.mechs.push(mech);
+    pilot.mech = mech;
+    pilot.slot = slot;
+    pilot.state = 'alive';
+    pilot.cmd = createCommand();
+    pilot.cmd.aimYaw = sp.yaw;
+    pilot.controller.onSpawn?.(mech, this);
+    this.emit('mechSpawned', mech);
+    return true;
+  }
+
+  step(dt) {
+    if (this.over) return;
+    this.time += dt;
+
+    this.visTimer -= dt;
+    if (this.visTimer <= 0) {
+      this.visTimer = 0.25;
+      this.updateVisibility();
+    }
+
+    for (const p of this.pilots) {
+      if (p.state === 'alive') {
+        p.controller.update(p, this, dt);
+        p.mech.step(dt, p.cmd, this);
+        p.cmd.selfDestruct = false;
+        if (p.mech.alive) this.addTitanCharge(p, CONFIG.titanChargePerSecond * dt);
+      } else if (p.state === 'dead') {
+        p.stateT -= dt;
+        if (p.stateT <= 0) {
+          p.state = p.hasRobotsLeft() ? 'selecting' : 'out';
+          this.emit('pilotState', p);
+        }
+      } else if (p.state === 'selecting') {
+        p.controller.update(p, this, dt);
+      }
+    }
+    // Wrecks keep their previous position for interpolation
+    for (const m of this.mechs) if (!m.alive) { m.prevPos.copy(m.pos); m.prevYaw = m.yaw; m.prevLegYaw = m.legYaw; }
+
+    this.separateMechs();
+    this.stepProjectiles(dt);
+    this.stepPoints(dt);
+    this.checkEnd();
+
+    // Remove old wrecks
+    for (let i = this.mechs.length - 1; i >= 0; i--) {
+      const m = this.mechs[i];
+      if (!m.alive && this.time - m.diedAt > 12) {
+        this.mechs.splice(i, 1);
+        this.emit('mechRemoved', m);
+      }
+    }
+  }
+
+  addTitanCharge(pilot, amount) {
+    if (pilot.titanUsed || pilot.titanCharge >= 1) return;
+    pilot.titanCharge = Math.min(1, pilot.titanCharge + amount);
+    if (pilot.titanCharge >= 1) this.emit('titanReady', pilot);
+  }
+
+  updateVisibility() {
+    const alive = this.mechs.filter((m) => m.alive);
+    for (const m of alive) m.visibleEnemies.length = 0;
+    for (const a of alive) {
+      a.eye(_a);
+      for (const b of alive) {
+        if (b.team === a.team) continue;
+        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+        if (dx * dx + dz * dz > 380 * 380) continue;
+        b.center(_b);
+        if (!this.world.blocked(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z)) {
+          a.visibleEnemies.push(b);
+          b.spotted[a.team] = this.time;
+        }
+      }
+    }
+  }
+
+  separateMechs() {
+    const ms = this.mechs;
+    for (let i = 0; i < ms.length; i++) {
+      const a = ms[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < ms.length; j++) {
+        const b = ms[j];
+        if (!b.alive) continue;
+        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+        const min = a.radius + b.radius;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= min * min) continue;
+        const d = Math.sqrt(d2) || 0.01;
+        const push = (min - d) / 2 / d;
+        a.pos.x -= dx * push; a.pos.z -= dz * push;
+        b.pos.x += dx * push; b.pos.z += dz * push;
+        this.world.resolveCircle(a.pos, a.radius);
+        this.world.resolveCircle(b.pos, b.radius);
+      }
+    }
+  }
+
+  // Ray against world + robots. Returns { dist, mech }.
+  raycast(origin, dir, maxDist, ignore) {
+    const dx = dir.x * maxDist, dy = dir.y * maxDist, dz = dir.z * maxDist;
+    let t = this.world.raySegment(origin.x, origin.y, origin.z, dx, dy, dz);
+    let hit = null;
+    for (const m of this.mechs) {
+      if (!m.alive || m === ignore) continue;
+      const tm = segmentBox(origin.x, origin.y, origin.z, dx, dy, dz, m.box(_box), t < 1 ? t : 1);
+      if (tm < t) { t = tm; hit = m; }
+    }
+    return { dist: (t <= 1 ? t : 1) * maxDist, mech: hit };
+  }
+
+  fireWeapon(mech, weapon) {
+    const def = weapon.def;
+    mech.eye(_eye);
+    aimDirection(mech.yaw, mech.pitch, _dir);
+    const r = this.raycast(_eye, _dir, def.range, mech);
+    _aim.copy(_eye).addScaledVector(_dir, r.dist);
+    mech.muzzle(weapon, _muz);
+    const d = _aim.sub(_muz);
+    if (d.lengthSq() < 1 || d.dot(_dir) <= 0) d.copy(_dir);
+    d.normalize();
+    d.x += (Math.random() - 0.5) * 2 * def.spread;
+    d.y += (Math.random() - 0.5) * 2 * def.spread;
+    d.z += (Math.random() - 0.5) * 2 * def.spread;
+    d.normalize();
+    this.projectiles.push({
+      pos: _muz.clone(),
+      prev: _muz.clone(),
+      vel: d.clone().multiplyScalar(def.speed),
+      def,
+      owner: mech,
+      team: mech.team,
+      traveled: 0,
+      age: 0,
+    });
+    this.emit('fired', mech, weapon);
+  }
+
+  stepProjectiles(dt) {
+    const ps = this.projectiles;
+    for (let i = ps.length - 1; i >= 0; i--) {
+      const p = ps[i];
+      p.prev.copy(p.pos);
+      p.age += dt;
+      const dx = p.vel.x * dt, dy = p.vel.y * dt, dz = p.vel.z * dt;
+      let t = this.world.raySegment(p.pos.x, p.pos.y, p.pos.z, dx, dy, dz);
+      let hit = null;
+      for (const m of this.mechs) {
+        if (!m.alive || m.team === p.team) continue;
+        const tm = segmentBox(p.pos.x, p.pos.y, p.pos.z, dx, dy, dz, m.box(_box), t < 1 ? t : 1);
+        if (tm < t) { t = tm; hit = m; }
+      }
+      if (t <= 1) {
+        p.pos.x += dx * t; p.pos.y += dy * t; p.pos.z += dz * t;
+        if (hit) this.applyDamage(hit, p.def.damage, p.owner);
+        this.emit('impact', p.pos, !!hit, p.def);
+        ps[i] = ps[ps.length - 1];
+        ps.pop();
+        continue;
+      }
+      p.pos.x += dx; p.pos.y += dy; p.pos.z += dz;
+      p.traveled += p.def.speed * dt;
+      if (p.traveled > p.def.range) {
+        ps[i] = ps[ps.length - 1];
+        ps.pop();
+      }
+    }
+  }
+
+  applyDamage(target, amount, attacker) {
+    if (!target.alive) return;
+    const dealt = Math.min(amount, target.hp);
+    target.hp -= amount;
+    if (attacker && attacker.pilot && attacker.team !== target.team) {
+      this.addTitanCharge(attacker.pilot, dealt * CONFIG.titanChargePerDamage);
+    }
+    this.emit('damage', target, dealt, attacker);
+    if (target.hp <= 0) this.destroyMech(target, attacker);
+  }
+
+  destroyMech(mech, attacker) {
+    if (!mech.alive) return;
+    mech.alive = false;
+    mech.hp = 0;
+    mech.diedAt = this.time;
+    mech.selfDestructT = -1;
+    mech.vel.set(0, 0, 0);
+    const pilot = mech.pilot;
+    if (pilot.slot !== 'titan' && pilot.hangar[pilot.slot]) pilot.hangar[pilot.slot].alive = false;
+    pilot.deaths++;
+    if (attacker && attacker !== mech) attacker.pilot.kills++;
+    pilot.state = 'dead';
+    pilot.stateT = CONFIG.respawnDelay;
+    this.emit('mechDestroyed', mech, attacker);
+  }
+
+  stepPoints(dt) {
+    for (const pt of this.points) {
+      pt.counts[0] = pt.counts[1] = 0;
+      for (const m of this.mechs) {
+        if (!m.alive) continue;
+        const dx = m.pos.x - pt.x, dz = m.pos.z - pt.z;
+        if (dx * dx + dz * dz <= pt.radius * pt.radius) pt.counts[m.team] += m.type.titan ? 2 : 1;
+      }
+      const c0 = Math.min(pt.counts[0], 3), c1 = Math.min(pt.counts[1], 3);
+      pt.contested = c0 > 0 && c1 > 0;
+      if (pt.contested || (!c0 && !c1)) continue;
+      const dir = c0 ? -1 : 1;
+      pt.progress = Math.max(-1, Math.min(1, pt.progress + dir * CONFIG.captureRatePerMech * (c0 || c1) * dt));
+      const prevOwner = pt.owner;
+      if (pt.progress <= -1) pt.owner = 0;
+      else if (pt.progress >= 1) pt.owner = 1;
+      else if ((pt.owner === 0 && pt.progress > 0) || (pt.owner === 1 && pt.progress < 0)) pt.owner = -1;
+      if (pt.owner !== prevOwner) this.emit('pointOwner', pt, prevOwner);
+    }
+
+    this.scoreAcc += dt;
+    while (this.scoreAcc >= 1) {
+      this.scoreAcc -= 1;
+      for (const pt of this.points) if (pt.owner >= 0) this.score[pt.owner]++;
+    }
+  }
+
+  checkEnd() {
+    let winner = -1;
+    if (this.score[0] >= CONFIG.scoreLimit || this.score[1] >= CONFIG.scoreLimit) {
+      winner = this.score[0] === this.score[1] ? 2 : this.score[0] > this.score[1] ? 0 : 1;
+    } else {
+      const active = [0, 1].map((t) => this.pilots.some((p) => p.team === t && p.state !== 'out'));
+      if (!active[0] && !active[1]) winner = 2;
+      else if (!active[0]) winner = 1;
+      else if (!active[1]) winner = 0;
+    }
+    if (winner >= 0) {
+      this.over = true;
+      this.winner = winner; // 2 = draw
+      this.emit('matchOver', winner);
+    }
+  }
+}

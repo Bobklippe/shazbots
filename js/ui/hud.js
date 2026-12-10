@@ -1,0 +1,241 @@
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+
+const $ = (id) => document.getElementById(id);
+const _v = new THREE.Vector3();
+const _p = { x: 0, y: 0, z: 0 };
+
+export class Hud {
+  constructor(view, map) {
+    this.view = view;
+    this.map = map;
+    this.el = {
+      hud: $('hud'), fps: $('fps'), scoreBlue: $('score-blue'), scoreRed: $('score-red'),
+      barBlue: $('bar-blue'), barRed: $('bar-red'), points: $('points'),
+      hpFill: $('hp-fill'), hpText: $('hp-text'), mechName: $('mech-name'),
+      titanFill: $('titan-fill'), titanText: $('titan-text'),
+      hit: $('hitmarker'), dmg: $('damage-flash'), labels: $('labels'), feed: $('feed'),
+      banner: $('banner'), sd: $('selfdestruct'), ammo: $('ammo'),
+      fireAmmo: [document.querySelector('#fire-0 .ammo'), document.querySelector('#fire-1 .ammo')],
+      fireBtns: [$('fire-0'), $('fire-1')],
+    };
+    this.minimap = $('minimap');
+    this.mctx = this.minimap.getContext('2d');
+    this.labelPool = [];
+    this.fpsFrames = 0;
+    this.fpsTime = 0;
+    this.slowT = 0;
+    this.hitT = 0;
+    this.dmgT = 0;
+    this.bannerT = 0;
+  }
+
+  attach(game, pilot) {
+    this.game = game;
+    this.pilot = pilot;
+    this.el.feed.innerHTML = '';
+    this.el.banner.classList.remove('show');
+    this.buildMinimapBase();
+
+    this.el.points.innerHTML = '';
+    this.pointEls = game.points.map((pt) => {
+      const d = document.createElement('div');
+      d.className = 'cp';
+      d.innerHTML = `<span>${pt.id}</span>`;
+      this.el.points.appendChild(d);
+      return d;
+    });
+
+    game.on('damage', (target, amount, attacker) => {
+      if (attacker && attacker === pilot.mech && target.team !== pilot.team) this.hitT = 0.12;
+      if (target === pilot.mech) this.dmgT = 0.35;
+    });
+    game.on('mechDestroyed', (mech, attacker) => {
+      const name = (m) => `<b style="color:${CONFIG.teams[m.team].css}">${m.pilot.name}</b>`;
+      const text = attacker && attacker !== mech ? `${name(attacker)} ⟶ ${name(mech)}` : `${name(mech)} hat sich selbst zerstört`;
+      this.feed(text);
+    });
+    game.on('pointOwner', (pt) => {
+      if (pt.owner >= 0) this.banner(`${CONFIG.teams[pt.owner].name} hat Punkt ${pt.id} erobert`, CONFIG.teams[pt.owner].css);
+      else this.banner(`Punkt ${pt.id} neutralisiert`, '#ffffff');
+    });
+    game.on('titanReady', (p) => {
+      if (p === pilot) this.banner('Titan bereit! Wähle ihn beim nächsten Einsatz.', '#ffd23f');
+    });
+  }
+
+  feed(html) {
+    const d = document.createElement('div');
+    d.innerHTML = html;
+    this.el.feed.prepend(d);
+    while (this.el.feed.children.length > 5) this.el.feed.lastChild.remove();
+    setTimeout(() => d.remove(), 6000);
+  }
+
+  banner(text, color) {
+    this.el.banner.textContent = text;
+    this.el.banner.style.color = color;
+    this.el.banner.classList.add('show');
+    this.bannerT = 3;
+  }
+
+  // Static minimap layer, oriented so the own team always advances upwards.
+  buildMinimapBase() {
+    const size = this.minimap.width;
+    const base = document.createElement('canvas');
+    base.width = base.height = size;
+    const g = base.getContext('2d');
+    g.fillStyle = 'rgba(30,36,44,0.75)';
+    g.fillRect(0, 0, size, size);
+    g.fillStyle = 'rgba(190,198,208,0.85)';
+    for (const o of this.map.objects) {
+      if (!['building', 'box', 'tank'].includes(o.kind)) continue;
+      const w = o.kind === 'tank' ? o.r * 2 : o.w, d = o.kind === 'tank' ? o.r * 2 : o.d;
+      const a = this.toMap(o.x - w / 2, o.z - d / 2), b = this.toMap(o.x + w / 2, o.z + d / 2);
+      g.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+    }
+    this.minimapBase = base;
+  }
+
+  toMap(x, z) {
+    const size = this.minimap.width;
+    const B = this.map.bounds;
+    const extent = Math.max(B.maxX - B.minX, B.maxZ - B.minZ);
+    const flip = this.pilot && this.pilot.team === 1 ? -1 : 1;
+    return { x: size / 2 - flip * (x / extent) * size, y: size / 2 - flip * (z / extent) * size };
+  }
+
+  drawMinimap() {
+    const g = this.mctx, game = this.game, size = this.minimap.width;
+    g.clearRect(0, 0, size, size);
+    g.drawImage(this.minimapBase, 0, 0);
+    for (const pt of game.points) {
+      const p = this.toMap(pt.x, pt.z);
+      g.fillStyle = pt.owner >= 0 ? CONFIG.teams[pt.owner].css : '#e8e8e8';
+      g.globalAlpha = 0.35;
+      g.beginPath(); g.arc(p.x, p.y, (pt.radius / 480) * size, 0, Math.PI * 2); g.fill();
+      g.globalAlpha = 1;
+      g.font = 'bold 10px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(pt.id, p.x, p.y);
+    }
+    const me = this.pilot.mech;
+    for (const m of game.mechs) {
+      if (!m.alive) continue;
+      const ally = m.team === this.pilot.team;
+      if (!ally && game.time - m.spotted[this.pilot.team] > 0.6) continue;
+      const p = this.toMap(m.pos.x, m.pos.z);
+      g.fillStyle = CONFIG.teams[m.team].css;
+      if (m === me) {
+        const flip = this.pilot.team === 1 ? -1 : 1;
+        const a = -m.yaw;
+        g.save(); g.translate(p.x, p.y); g.rotate(flip === 1 ? a + Math.PI : a);
+        g.fillStyle = '#ffffff';
+        g.beginPath(); g.moveTo(0, -6); g.lineTo(4, 4); g.lineTo(-4, 4); g.closePath(); g.fill();
+        g.restore();
+      } else {
+        g.beginPath(); g.arc(p.x, p.y, m.type.titan ? 4 : 3, 0, Math.PI * 2); g.fill();
+      }
+    }
+  }
+
+  update(dt) {
+    // FPS
+    this.fpsFrames++;
+    this.fpsTime += dt;
+    if (this.fpsTime >= 0.5) {
+      const fps = Math.round(this.fpsFrames / this.fpsTime);
+      this.el.fps.textContent = `${fps} FPS · ${this.view.quality.label} · ${this.view.renderSize()}`;
+      this.fpsFrames = 0;
+      this.fpsTime = 0;
+    }
+    const game = this.game;
+    if (!game) return;
+    const mech = this.pilot.mech;
+
+    this.hitT -= dt;
+    this.el.hit.classList.toggle('show', this.hitT > 0);
+    this.dmgT -= dt;
+    this.el.dmg.style.opacity = Math.max(0, this.dmgT * 1.6).toFixed(2);
+    if (this.bannerT > 0) {
+      this.bannerT -= dt;
+      if (this.bannerT <= 0) this.el.banner.classList.remove('show');
+    }
+
+    this.updateLabels();
+
+    this.slowT -= dt;
+    if (this.slowT > 0) return;
+    this.slowT = 0.1;
+
+    // Score + points
+    const lim = CONFIG.scoreLimit;
+    this.el.scoreBlue.textContent = game.score[0];
+    this.el.scoreRed.textContent = game.score[1];
+    this.el.barBlue.style.width = `${Math.min(100, (game.score[0] / lim) * 100)}%`;
+    this.el.barRed.style.width = `${Math.min(100, (game.score[1] / lim) * 100)}%`;
+    game.points.forEach((pt, i) => {
+      const el = this.pointEls[i];
+      const team = pt.progress < 0 ? 0 : 1;
+      const pct = Math.abs(pt.progress) * 100;
+      el.style.background = `conic-gradient(${CONFIG.teams[team].css} ${pct}%, rgba(20,26,34,0.7) 0)`;
+      el.classList.toggle('owned', pt.owner >= 0);
+      el.classList.toggle('contested', pt.contested);
+    });
+
+    // Robot status
+    if (mech) {
+      const hp = Math.max(0, mech.hp);
+      this.el.mechName.textContent = `${mech.type.name}${mech.alive ? '' : ' – zerstört'}`;
+      this.el.hpFill.style.width = `${(hp / mech.maxHp) * 100}%`;
+      this.el.hpText.textContent = `${Math.ceil(hp)} / ${mech.maxHp}`;
+      const groups = [0, 1].map((g) => mech.weapons.filter((w) => w.group === g));
+      const ammoText = groups.map((ws) => {
+        const reloading = ws.some((w) => w.reloadT > 0);
+        return reloading ? '↻' : `${ws.reduce((s, w) => s + w.ammo, 0)}`;
+      });
+      this.el.fireAmmo[0].textContent = ammoText[0];
+      this.el.fireAmmo[1].textContent = ammoText[1];
+      this.el.ammo.textContent = `LMB ${ammoText[0]}  ·  RMB ${ammoText[1]}`;
+      if (mech.alive && mech.selfDestructT >= 0) {
+        this.el.sd.textContent = `Selbstzerstörung in ${mech.selfDestructT.toFixed(1)} s`;
+        this.el.sd.classList.remove('hidden');
+      } else this.el.sd.classList.add('hidden');
+    }
+    const p = this.pilot;
+    this.el.titanFill.style.width = `${(p.titanUsed ? 0 : p.titanCharge) * 100}%`;
+    this.el.titanText.textContent = p.titanUsed ? 'Titan eingesetzt' : p.titanCharge >= 1 ? 'Titan bereit' : `Titan ${Math.floor(p.titanCharge * 100)}%`;
+
+    this.drawMinimap();
+  }
+
+  updateLabels() {
+    const game = this.game, me = this.pilot.mech;
+    let n = 0;
+    for (const m of game.mechs) {
+      if (!m.alive || m === me) continue;
+      const ally = m.team === this.pilot.team;
+      if (!ally && game.time - m.spotted[this.pilot.team] > 0.6) continue;
+      _v.lerpVectors(m.prevPos, m.pos, 1);
+      _v.y += m.height * 1.12;
+      this.view.project(_v, _p);
+      if (_p.z > 1 || _p.x < -50 || _p.y < -50 || _p.x > window.innerWidth + 50 || _p.y > window.innerHeight + 50) continue;
+      let el = this.labelPool[n];
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'mlabel';
+        el.innerHTML = '<div class="n"></div><div class="b"><div></div></div>';
+        this.el.labels.appendChild(el);
+        this.labelPool.push(el);
+      }
+      n++;
+      el.style.display = '';
+      el.style.transform = `translate(${_p.x.toFixed(1)}px, ${_p.y.toFixed(1)}px) translate(-50%, -100%)`;
+      el.firstChild.textContent = m.pilot.name;
+      el.firstChild.style.color = CONFIG.teams[m.team].css;
+      const bar = el.lastChild.firstChild;
+      bar.style.width = `${(m.hp / m.maxHp) * 100}%`;
+      bar.style.background = CONFIG.teams[m.team].css;
+    }
+    for (let i = n; i < this.labelPool.length; i++) this.labelPool[i].style.display = 'none';
+  }
+}

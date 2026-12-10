@@ -1,0 +1,155 @@
+import { CONFIG } from '../config.js';
+import { MECH_TYPES } from '../game/defs.js';
+import { QUALITY_LEVELS } from '../render/view.js';
+
+const $ = (id) => document.getElementById(id);
+
+// Robot selection, pause menu and end screen.
+export class Screens {
+  constructor({ settings, saveSettings, view, onNewMatch, onSelfDestruct, onMenuChange, onPicked }) {
+    this.onPicked = onPicked;
+    this.settings = settings;
+    this.saveSettings = saveSettings;
+    this.view = view;
+    this.onNewMatch = onNewMatch;
+    this.onSelfDestruct = onSelfDestruct;
+    this.onMenuChange = onMenuChange;
+    this.menuOpen = false;
+    this.refreshT = 0;
+
+    $('menu-btn').addEventListener('click', () => this.openMenu());
+    $('btn-resume').addEventListener('click', () => this.closeMenu());
+    $('btn-selfdestruct').addEventListener('click', () => { this.onSelfDestruct(); this.closeMenu(); });
+    $('btn-newmatch').addEventListener('click', () => { this.closeMenu(); this.onNewMatch(); });
+    $('btn-again').addEventListener('click', () => this.onNewMatch());
+
+    const qbox = $('quality-options');
+    for (const q of QUALITY_LEVELS) {
+      const b = document.createElement('button');
+      b.textContent = q.label;
+      b.dataset.q = q.id;
+      b.addEventListener('click', () => {
+        settings.quality = q.id;
+        view.setQuality(q.id);
+        saveSettings();
+        this.syncMenu();
+      });
+      qbox.appendChild(b);
+    }
+    const bindSlider = (id, key, base) => {
+      const el = $(id);
+      el.addEventListener('input', () => {
+        settings[key] = base * Number(el.value);
+        saveSettings();
+      });
+    };
+    bindSlider('sens-touch', 'lookSensitivityTouch', CONFIG.lookSensitivityTouch);
+    bindSlider('sens-mouse', 'lookSensitivityMouse', CONFIG.lookSensitivityMouse);
+  }
+
+  attach(game, pilot) {
+    this.game = game;
+    this.pilot = pilot;
+    this.firstSelect = true;
+    this.shownState = null;
+    $('end-screen').classList.add('hidden');
+    $('select-screen').classList.add('hidden');
+    game.on('matchOver', (winner) => this.showEnd(winner));
+  }
+
+  get blocking() {
+    return this.menuOpen || !$('select-screen').classList.contains('hidden') || !$('end-screen').classList.contains('hidden');
+  }
+
+  openMenu() {
+    if (this.menuOpen) return;
+    this.menuOpen = true;
+    this.syncMenu();
+    $('menu-screen').classList.remove('hidden');
+    this.onMenuChange(true);
+  }
+
+  closeMenu() {
+    if (!this.menuOpen) return;
+    this.menuOpen = false;
+    $('menu-screen').classList.add('hidden');
+    this.onMenuChange(false);
+  }
+
+  syncMenu() {
+    for (const b of $('quality-options').children) b.classList.toggle('active', b.dataset.q === this.settings.quality);
+    $('sens-touch').value = (this.settings.lookSensitivityTouch / CONFIG.lookSensitivityTouch).toFixed(2);
+    $('sens-mouse').value = (this.settings.lookSensitivityMouse / CONFIG.lookSensitivityMouse).toFixed(2);
+    $('btn-selfdestruct').disabled = !(this.pilot && this.pilot.state === 'alive');
+  }
+
+  update(dt) {
+    const p = this.pilot;
+    if (!p || this.game.over) return;
+    const selecting = p.state === 'selecting';
+    const screen = $('select-screen');
+    if (selecting && this.shownState !== 'selecting') {
+      this.shownState = 'selecting';
+      $('select-title').textContent = this.firstSelect ? 'Wähle deinen Roboter' : 'Roboter zerstört – wähle den nächsten';
+      this.firstSelect = false;
+      this.renderCards();
+      screen.classList.remove('hidden');
+    } else if (!selecting && this.shownState === 'selecting') {
+      this.shownState = p.state;
+      screen.classList.add('hidden');
+    } else if (!selecting) {
+      this.shownState = p.state;
+    }
+    if (selecting) {
+      this.refreshT -= dt;
+      if (this.refreshT <= 0) { this.refreshT = 0.5; this.renderCards(); }
+    }
+    $('spectate').classList.toggle('hidden', p.state !== 'out');
+  }
+
+  renderCards() {
+    const p = this.pilot;
+    const box = $('robot-cards');
+    box.innerHTML = '';
+    p.hangar.forEach((h, i) => {
+      const type = MECH_TYPES[h.type];
+      box.appendChild(this.card(`${i + 1}`, type, h.alive ? 'Bereit' : 'Zerstört', h.alive, () => this.game.requestSpawn(p, i)));
+    });
+    const titan = MECH_TYPES[p.titanType];
+    const status = p.titanUsed ? 'Eingesetzt' : p.titanReady() ? 'Bereit!' : `Lädt ${Math.floor(p.titanCharge * 100)}%`;
+    const c = this.card('T', titan, status, p.titanReady(), () => this.game.requestSpawn(p, 'titan'));
+    c.classList.add('titan');
+    box.appendChild(c);
+  }
+
+  card(slot, type, status, enabled, onPick) {
+    const d = document.createElement('button');
+    d.className = 'rcard';
+    d.disabled = !enabled;
+    d.innerHTML = `
+      <div class="slot">${slot}</div>
+      <div class="silhouette${type.titan ? ' big' : ''}"></div>
+      <div class="name">${type.name}</div>
+      <div class="stats">${type.hp} HP · ${Math.round(type.speed * 3.6)} km/h</div>
+      <div class="status">${status}</div>`;
+    d.addEventListener('click', () => {
+      if (!onPick()) return;
+      $('select-screen').classList.add('hidden');
+      this.onPicked?.();
+    });
+    return d;
+  }
+
+  showEnd(winner) {
+    const p = this.pilot, g = this.game;
+    $('select-screen').classList.add('hidden');
+    this.closeMenu();
+    const title = winner === 2 ? 'Unentschieden' : winner === p.team ? 'Sieg!' : 'Niederlage';
+    $('end-title').textContent = title;
+    $('end-title').style.color = winner === 2 ? '#fff' : CONFIG.teams[winner].css;
+    $('end-stats').innerHTML = `
+      <div><span style="color:${CONFIG.teams[0].css}">${CONFIG.teams[0].name} ${g.score[0]}</span> : <span style="color:${CONFIG.teams[1].css}">${g.score[1]} ${CONFIG.teams[1].name}</span></div>
+      <div>Abschüsse: ${p.kills} · Verlorene Roboter: ${p.deaths}</div>`;
+    $('end-screen').classList.remove('hidden');
+  }
+}

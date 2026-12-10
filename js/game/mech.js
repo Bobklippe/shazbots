@@ -1,0 +1,145 @@
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { WEAPON_TYPES } from './defs.js';
+import { angleDiff } from '../input/command.js';
+
+export class Weapon {
+  constructor(def, mount, group) {
+    this.def = def;
+    this.mount = mount;
+    this.group = group;
+    this.ammo = def.magazine;
+    this.cooldown = 0;
+    this.reloadT = 0;
+  }
+
+  update(dt, firing, mech, game) {
+    if (this.reloadT > 0) {
+      this.reloadT -= dt;
+      if (this.reloadT <= 0) { this.reloadT = 0; this.ammo = this.def.magazine; }
+      this.cooldown = 0;
+      return;
+    }
+    this.cooldown -= dt;
+    if (firing) {
+      while (this.cooldown <= 0 && this.ammo > 0) {
+        game.fireWeapon(mech, this);
+        this.cooldown += 1 / this.def.rate;
+        this.ammo--;
+      }
+      if (this.ammo === 0) this.reloadT = this.def.reload;
+    }
+    if (this.cooldown < 0) this.cooldown = 0;
+  }
+}
+
+// Simulation state of one robot. Knows nothing about rendering.
+export class Mech {
+  constructor(id, type, team, pilot, x, z, yaw) {
+    this.id = id;
+    this.type = type;
+    this.team = team;
+    this.pilot = pilot;
+    this.scale = type.height / 10;
+    this.height = type.height;
+    this.radius = type.radius;
+    this.pos = new THREE.Vector3(x, 0, z);
+    this.prevPos = this.pos.clone();
+    this.vel = new THREE.Vector3();
+    this.yaw = yaw;
+    this.prevYaw = yaw;
+    this.pitch = 0;
+    this.legYaw = yaw;
+    this.prevLegYaw = yaw;
+    this.walkPhase = 0;
+    this.hp = type.hp;
+    this.maxHp = type.hp;
+    this.alive = true;
+    this.diedAt = 0;
+    this.selfDestructT = -1;
+    this.weapons = type.weapons.map((w) => new Weapon(WEAPON_TYPES[w.weapon], w.mount, w.group));
+    this.visibleEnemies = [];
+    this.spotted = [-99, -99]; // last time seen by team 0 / 1
+  }
+
+  eye(out) {
+    return out.set(this.pos.x, this.pos.y + this.height * 1.22, this.pos.z);
+  }
+
+  center(out) {
+    return out.set(this.pos.x, this.pos.y + this.height * 0.6, this.pos.z);
+  }
+
+  muzzle(weapon, out) {
+    const s = this.scale, m = weapon.mount;
+    const c = Math.cos(this.yaw), sn = Math.sin(this.yaw);
+    return out.set(
+      this.pos.x + (m[0] * c + m[2] * sn) * s,
+      this.pos.y + m[1] * s,
+      this.pos.z + (-m[0] * sn + m[2] * c) * s,
+    );
+  }
+
+  // Hit box (reused object, valid until the next call).
+  box(out) {
+    const r = this.radius * 0.85;
+    out.minX = this.pos.x - r; out.maxX = this.pos.x + r;
+    out.minZ = this.pos.z - r; out.maxZ = this.pos.z + r;
+    out.minY = this.pos.y; out.maxY = this.pos.y + this.height;
+    return out;
+  }
+
+  step(dt, cmd, game) {
+    this.prevPos.copy(this.pos);
+    this.prevYaw = this.yaw;
+    this.prevLegYaw = this.legYaw;
+    if (!this.alive) return;
+
+    this.yaw = cmd.aimYaw;
+    this.pitch = Math.max(-0.7, Math.min(0.6, cmd.aimPitch));
+
+    let mx = cmd.moveX, mz = cmd.moveZ;
+    const len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; }
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const speed = this.type.speed * (mz < -0.1 ? 0.7 : 1);
+    const tx = (rx * mx + fx * mz) * speed, tz = (rz * mx + fz * mz) * speed;
+    const ax = tx - this.vel.x, az = tz - this.vel.z;
+    const al = Math.hypot(ax, az), maxA = this.type.accel * dt;
+    if (al > maxA) { this.vel.x += (ax / al) * maxA; this.vel.z += (az / al) * maxA; }
+    else { this.vel.x = tx; this.vel.z = tz; }
+
+    this.pos.x += this.vel.x * dt;
+    this.pos.z += this.vel.z * dt;
+    game.world.resolveCircle(this.pos, this.radius);
+    // Velocity after collision (so sliding along walls is reflected)
+    this.vel.x = (this.pos.x - this.prevPos.x) / dt;
+    this.vel.z = (this.pos.z - this.prevPos.z) / dt;
+
+    // Legs face the walking direction; walking backwards keeps them facing forward.
+    const hs = Math.hypot(this.vel.x, this.vel.z);
+    if (hs > 0.8) {
+      let target = Math.atan2(-this.vel.x, -this.vel.z);
+      let backwards = false;
+      if (Math.abs(angleDiff(target, this.yaw)) > Math.PI * 0.6) { target += Math.PI; backwards = true; }
+      const d = angleDiff(target, this.legYaw);
+      const maxTurn = 5 * dt;
+      this.legYaw += Math.max(-maxTurn, Math.min(maxTurn, d));
+      this.walkPhase += (backwards ? -1 : 1) * hs * dt / (2.2 * this.scale);
+    } else {
+      const d = angleDiff(this.yaw, this.legYaw);
+      if (Math.abs(d) > 1.0) this.legYaw += Math.sign(d) * 3 * dt;
+    }
+
+    for (const w of this.weapons) w.update(dt, cmd.fire[w.group], this, game);
+
+    if (cmd.selfDestruct) {
+      this.selfDestructT = this.selfDestructT >= 0 ? -1 : CONFIG.selfDestructDelay;
+    }
+    if (this.selfDestructT >= 0) {
+      this.selfDestructT -= dt;
+      if (this.selfDestructT <= 0) game.destroyMech(this, null);
+    }
+  }
+}

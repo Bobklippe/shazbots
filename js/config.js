@@ -1,0 +1,34 @@
+// Central tuning values. Everything gameplay-relevant that might need tweaking lives here.
+export const CONFIG = {
+  // Reference height of a standard robot in meters (guide value 8–12 m).
+  mechHeight: 10,
+  titanScale: 1.6,
+
+  tickRate: 60,
+  teamSize: 6,
+
+  playerHangar: ['strider', 'strider', 'strider', 'strider', 'strider'],
+  botHangar: ['strider', 'strider', 'strider'],
+  titanType: 'colossus',
+
+  // Titan charge: fraction gained per point of damage dealt and per second alive.
+  titanChargePerDamage: 1 / 9000,
+  titanChargePerSecond: 1 / 240,
+
+  scoreLimit: 500,
+  respawnDelay: 2.5,
+  captureRatePerMech: 1 / 7, // progress per second per robot (progress range -1..1)
+  selfDestructDelay: 3,
+
+  mapSeed: 1337,
+
+  teams: [
+    { name: 'Blau', color: 0x3d8bff, css: '#3d8bff' },
+    { name: 'Rot', color: 0xff5340, css: '#ff5340' },
+  ],
+
+  lookSensitivityTouch: 0.0055, // radians per CSS pixel
+  lookSensitivityMouse: 0.0022,
+};
+
+export const TICK = 1 / CONFIG.tickRate;
