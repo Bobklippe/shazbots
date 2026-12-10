@@ -24,9 +24,30 @@
   <!-- Touch controls (below the HUD; only visible in touch mode while playing) -->
   <div id="touch-ui">
     <div id="touch-layer"></div>
-    <div id="stick-base"><div id="stick-knob"></div></div>
-    <div class="fire-btn secondary" id="fire-1" data-group="1"><span class="ammo"></span></div>
-    <div class="fire-btn" id="fire-0" data-group="0"><span class="ammo"></span></div>
+    <div id="stick-base" class="tctl" data-layout="stick"><div id="stick-knob"></div></div>
+    <svg id="titan-gauge" class="tctl" data-layout="titan" viewBox="0 0 100 100">
+      <circle class="track" cx="50" cy="50" r="42"></circle>
+      <circle id="titan-arc" class="arc" cx="50" cy="50" r="42" transform="rotate(-90 50 50)"></circle>
+      <text id="titan-pct" x="50" y="50">0%</text>
+      <text class="sub" x="50" y="70">TITAN</text>
+    </svg>
+    <svg id="wheel" class="tctl" data-layout="wheel" viewBox="0 0 200 200">
+      <g id="wheel-seg-0" class="seg">
+        <path d="M82.99 196.51 A98 98 0 0 1 82.99 3.49 L89.58 40.91 A60 60 0 0 0 89.58 159.09 Z"></path>
+        <text class="num" x="22" y="92">1</text>
+        <text id="ammo-0" class="ammo" x="22" y="116"></text>
+      </g>
+      <g id="wheel-seg-1" class="seg">
+        <path d="M117.01 3.49 A98 98 0 0 1 117.01 196.51 L110.42 159.09 A60 60 0 0 0 110.42 40.91 Z"></path>
+        <text class="num" x="178" y="92">2</text>
+        <text id="ammo-1" class="ammo" x="178" y="116"></text>
+      </g>
+      <g id="wheel-center" class="center">
+        <circle cx="100" cy="100" r="54"></circle>
+        <circle class="mark" cx="100" cy="100" r="22"></circle>
+        <path class="mark" d="M100 70 V86 M100 114 V130 M70 100 H86 M114 100 H130"></path>
+      </g>
+    </svg>
   </div>
 
   <div id="hud" class="hidden">
@@ -74,8 +95,21 @@
     </div>
     <div class="menu-actions">
       <button id="btn-resume" class="primary">Weiter</button>
+      <button id="btn-layout">Steuerung anpassen</button>
       <button id="btn-selfdestruct" class="danger">Selbstzerstörung</button>
       <button id="btn-newmatch">Neues Match</button>
+    </div>
+  </div>
+
+  <div id="layout-editor" class="hidden">
+    <div class="editor-bar">
+      <button id="editor-reset">Zurücksetzen</button>
+      <div id="editor-title">Element auswählen</div>
+      <button id="editor-done" class="primary">Fertig</button>
+    </div>
+    <div class="editor-panel">
+      <label id="editor-size-row">Größe <input id="editor-size" type="range" min="0.4" max="2.5" step="0.05"></label>
+      <label>Deckkraft <input id="editor-opacity" type="range" min="0.2" max="1" step="0.05"></label>
     </div>
   </div>
 

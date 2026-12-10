@@ -10,6 +10,8 @@ import { BotController } from './ai/bot.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
 import { installAutoFullscreen } from './ui/fullscreen.js';
+import { applyLayout, sanitizeLayout, DEFAULT_OPACITY } from './ui/touchLayout.js';
+import { LayoutEditor } from './ui/layoutEditor.js';
 
 const BOT_NAMES = ['Kestrel', 'Ironbark', 'Vesper', 'Talon', 'Rook', 'Quill', 'Brakka', 'Moth', 'Cinder', 'Juno', 'Pike', 'Sable'];
 const SETTINGS_KEY = 'shazbots.settings';
@@ -24,6 +26,8 @@ function loadSettings() {
     lookSensitivityMouse: CONFIG.lookSensitivityMouse,
   };
   try { Object.assign(s, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* ignore */ }
+  s.touchLayout = sanitizeLayout(s.touchLayout);
+  if (!Number.isFinite(s.touchOpacity)) s.touchOpacity = DEFAULT_OPACITY;
   return s;
 }
 const settings = loadSettings();
@@ -43,6 +47,10 @@ const input = new InputManager(settings);
 input.onTouchMode = (on) => document.body.classList.toggle('touch', on);
 input.setTouchMode(isTouch);
 const touch = setupTouch(input);
+const relayout = () => applyLayout(settings.touchLayout, settings.touchOpacity);
+relayout();
+window.addEventListener('resize', relayout);
+window.visualViewport?.addEventListener('resize', relayout);
 
 const hud = new Hud(view, map);
 let game, player, local;
@@ -60,7 +68,10 @@ const lockIfDesktop = () => {
   if (!input.touchMode) canvas.requestPointerLock?.()?.catch?.(() => {});
 };
 
+const editor = new LayoutEditor({ settings, save: saveSettings, onClose: () => touch.reset() });
+
 const screens = new Screens({
+  onEditLayout: () => { touch.reset(); editor.open(); },
   settings,
   saveSettings,
   view,

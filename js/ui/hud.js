@@ -16,8 +16,8 @@ export class Hud {
       titanFill: $('titan-fill'), titanText: $('titan-text'),
       hit: $('hitmarker'), dmg: $('damage-flash'), labels: $('labels'), feed: $('feed'),
       banner: $('banner'), sd: $('selfdestruct'), ammo: $('ammo'),
-      fireAmmo: [document.querySelector('#fire-0 .ammo'), document.querySelector('#fire-1 .ammo')],
-      fireBtns: [$('fire-0'), $('fire-1')],
+      fireAmmo: [$('ammo-0'), $('ammo-1')],
+      titanGauge: $('titan-gauge'), titanArc: $('titan-arc'), titanPct: $('titan-pct'),
     };
     this.minimap = $('minimap');
     this.mctx = this.minimap.getContext('2d');
@@ -204,6 +204,10 @@ export class Hud {
     const p = this.pilot;
     this.el.titanFill.style.width = `${(p.titanUsed ? 0 : p.titanCharge) * 100}%`;
     this.el.titanText.textContent = p.titanUsed ? 'Titan eingesetzt' : p.titanCharge >= 1 ? 'Titan bereit' : `Titan ${Math.floor(p.titanCharge * 100)}%`;
+    const charge = p.titanUsed ? 0 : p.titanCharge;
+    this.el.titanArc.style.strokeDashoffset = `${263.9 * (1 - charge)}`;
+    this.el.titanPct.textContent = p.titanUsed ? '–' : `${Math.floor(charge * 100)}%`;
+    this.el.titanGauge.classList.toggle('ready', p.titanReady());
 
     this.drawMinimap();
   }

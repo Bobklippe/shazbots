@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 
 // Robot selection, pause menu and end screen.
 export class Screens {
-  constructor({ settings, saveSettings, view, onNewMatch, onSelfDestruct, onMenuChange, onPicked }) {
+  constructor({ settings, saveSettings, view, onNewMatch, onSelfDestruct, onMenuChange, onPicked, onEditLayout }) {
     this.onPicked = onPicked;
     this.settings = settings;
     this.saveSettings = saveSettings;
@@ -19,6 +19,7 @@ export class Screens {
 
     $('menu-btn').addEventListener('click', () => this.openMenu());
     $('btn-resume').addEventListener('click', () => this.closeMenu());
+    $('btn-layout').addEventListener('click', () => onEditLayout());
     $('btn-selfdestruct').addEventListener('click', () => { this.onSelfDestruct(); this.closeMenu(); });
     $('btn-newmatch').addEventListener('click', () => { this.closeMenu(); this.onNewMatch(); });
     $('btn-again').addEventListener('click', () => this.onNewMatch());

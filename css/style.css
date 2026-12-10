@@ -42,67 +42,82 @@ button { font: inherit; color: inherit; }
 body.touch.playing #touch-ui { display: block; }
 #touch-layer { position: absolute; inset: 0; touch-action: none; }
 
+/* Positioned and sized by js/ui/touchLayout.js */
+.tctl { position: absolute; opacity: var(--touch-opacity, 0.85); touch-action: none; overflow: visible; }
+
 #stick-base {
-  position: absolute;
-  left: calc(110px + var(--safe-l));
-  top: calc(100% - 130px);
-  width: 124px;
-  height: 124px;
-  margin: -62px 0 0 -62px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.06);
+  border: 2px solid rgba(190, 235, 240, 0.45);
+  background: radial-gradient(circle, rgba(40, 60, 70, 0.25), rgba(20, 30, 38, 0.45));
   pointer-events: none;
-  opacity: 0.55;
 }
-#stick-base.active { opacity: 1; }
 #stick-knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 54px;
-  height: 54px;
+  width: 42%;
+  height: 42%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.55);
+  border: 2px solid rgba(230, 250, 255, 0.8);
+  background: rgba(150, 215, 225, 0.55);
   box-shadow: 0 0 12px rgba(0, 0, 0, 0.35);
 }
 
-.fire-btn {
+#wheel .seg path { fill: rgba(25, 45, 55, 0.55); stroke: rgba(150, 230, 240, 0.75); stroke-width: 2; }
+#wheel .seg.pressed path { fill: rgba(120, 220, 235, 0.45); }
+#wheel .seg text { fill: #e8fbff; font-weight: 800; text-anchor: middle; dominant-baseline: middle; }
+#wheel .seg .num { font-size: 22px; }
+#wheel .seg .ammo { font-size: 13px; }
+#wheel .center circle:first-child { fill: rgba(225, 55, 40, 0.6); stroke: rgba(255, 120, 100, 0.9); stroke-width: 3; }
+#wheel .center.pressed circle:first-child { fill: rgba(255, 80, 60, 0.85); }
+#wheel .center .mark { fill: none; stroke: rgba(255, 235, 230, 0.95); stroke-width: 3; }
+
+#titan-gauge { pointer-events: none; }
+#titan-gauge .track { fill: rgba(20, 28, 36, 0.5); stroke: rgba(255, 255, 255, 0.18); stroke-width: 7; }
+#titan-gauge .arc { fill: none; stroke: #ffd23f; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 263.9; stroke-dashoffset: 263.9; }
+#titan-gauge.ready .arc { stroke: #fff27a; filter: drop-shadow(0 0 4px #ffd23f); }
+#titan-gauge text { fill: #ffe9a0; font-size: 20px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; }
+#titan-gauge text.sub { font-size: 10px; fill: rgba(255, 233, 160, 0.75); }
+
+/* ---------- Layout editor ---------- */
+body.editing #touch-ui { display: block; }
+body.editing #hud, body.editing #menu-screen { display: none !important; }
+body.editing .tctl { pointer-events: auto; outline: 2px dashed rgba(255, 255, 255, 0.5); outline-offset: 4px; cursor: move; }
+body.editing .tctl.selected { outline: 2px solid #ffd23f; }
+body.editing #stick-base, body.editing #wheel, body.editing #titan-gauge { border-radius: 50%; }
+#layout-editor { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+#layout-editor .editor-bar, #layout-editor .editor-panel { pointer-events: auto; }
+.editor-bar {
   position: absolute;
-  right: calc(36px + var(--safe-r));
-  bottom: 42px;
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 210, 63, 0.75);
-  background: radial-gradient(circle at 50% 45%, rgba(255, 210, 63, 0.35), rgba(255, 140, 40, 0.18));
-  touch-action: none;
+  left: 0;
+  right: 0;
+  top: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l));
+  background: linear-gradient(rgba(10, 14, 20, 0.8), rgba(10, 14, 20, 0));
 }
-.fire-btn::before {
-  content: '';
-  width: 34%;
-  height: 34%;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.85);
-}
-.fire-btn.secondary {
-  right: calc(170px + var(--safe-r));
-  bottom: 118px;
-  width: 88px;
-  height: 88px;
-}
-.fire-btn.pressed { background: radial-gradient(circle, rgba(255, 210, 63, 0.7), rgba(255, 120, 30, 0.4)); transform: scale(0.95); }
-.fire-btn .ammo {
+#editor-title { font-size: 20px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #a9f0f7; }
+.editor-bar button, .editor-panel { border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25); background: #222b36; }
+.editor-bar button { padding: 8px 14px; cursor: pointer; }
+.editor-panel {
   position: absolute;
-  bottom: -20px;
+  left: 50%;
+  top: 56px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 18px;
+  padding: 8px 14px;
+  background: rgba(16, 21, 29, 0.85);
   font-size: 13px;
-  font-weight: 700;
-  text-shadow: 0 1px 2px #000;
 }
+.editor-panel label { display: flex; align-items: center; gap: 8px; }
+.editor-panel input { width: 130px; }
+.editor-panel label.disabled { opacity: 0.4; }
+
 
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; }
