@@ -164,7 +164,7 @@ export class Screens {
   refreshTitanCard() {
     const p = this.pilot, c = this.titanCard;
     if (!c) return;
-    c.querySelector('.status').textContent = p.titanUsed ? 'Eingesetzt' : p.titanReady() ? 'Bereit!' : `Lädt ${Math.floor(p.titanCharge * 100)}%`;
+    c.querySelector('.status').textContent = p.titanReady() ? 'Bereit!' : p.titanUsed ? 'Eingesetzt' : `Lädt ${Math.floor(p.titanCharge * 100)}%`;
     c.disabled = !p.titanReady();
   }
 

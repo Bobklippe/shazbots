@@ -35,6 +35,7 @@ export class Pilot {
   }
 
   titanReady() {
+    if (CONFIG.titanAlwaysAvailable && !this.isBot) return true; // testing aid
     return !this.titanUsed && this.titanCharge >= 1;
   }
 

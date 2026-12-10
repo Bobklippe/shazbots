@@ -10,6 +10,8 @@ export const CONFIG = {
   playerHangar: ['strider', 'strider', 'strider', 'strider', 'strider'],
   botHangar: ['strider', 'strider', 'strider'],
   titanType: 'colossus',
+  // Testing aid: the human player can pick the titan at any time, as often as wanted.
+  titanAlwaysAvailable: true,
 
   // Titan charge: fraction gained per point of damage dealt and per second alive.
   titanChargePerDamage: 1 / 9000,

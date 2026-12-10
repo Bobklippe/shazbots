@@ -1,2 +1,2 @@
 // Build stamp shown in the HUD, so a stale browser cache is easy to spot. Update on every release.
-export const VERSION = '10.12. 21:35';
+export const VERSION = '10.12. 21:40';
