@@ -378,7 +378,7 @@ export class View {
         const f = 1 - Math.pow(1 - a.fall, 3);
         model.body.rotation.set(-f * 0.35, 0, f * 0.45 * (a.fallSide || 1));
         model.body.position.y = -f * 1.2 * sc;
-        model.knees[0].rotation.x = model.knees[1].rotation.x = -f * 0.9;
+        model.knees[0].rotation.x = model.knees[1].rotation.x = -f * 0.9 * (model.reverseKnee ? -1 : 1);
         const sink = Math.max(0, this.game.time - mech.diedAt - 6);
         model.root.position.y -= sink * 0.9 * sc;
         a.smokeT = (a.smokeT ?? 0) - dt;
@@ -405,10 +405,15 @@ export class View {
       const air = a.tuck;
 
       // Legs: hip swing, knee lift on the forward-swinging leg, feet kept flat
-      const hip0 = s * 0.55 * amp - crouchBend + air * 0.65;
-      const hip1 = -s * 0.55 * amp - crouchBend + air * 0.65;
-      const knee0 = -(Math.max(0, c) * 1.0 * amp) - crouchBend * 1.6 - air * 1.15;
-      const knee1 = -(Math.max(0, -c) * 1.0 * amp) - crouchBend * 1.6 - air * 1.15;
+      // reverseKnee: imported model with backward-bending knees; bend and lift are mirrored
+      const kd = model.reverseKnee ? -1 : 1;
+      // human knee: thigh forward, shin back; reverse knee: thigh back, shin forward
+      const hipBias = kd > 0 ? -crouchBend + air * 0.65 : -crouchBend * 0.8 - air * 0.6;
+      const lift0 = Math.max(0, c) * amp, lift1 = Math.max(0, -c) * amp;
+      const hip0 = s * 0.55 * amp + hipBias - (kd < 0 ? lift0 * 0.45 : 0);
+      const hip1 = -s * 0.55 * amp + hipBias - (kd < 0 ? lift1 * 0.45 : 0);
+      const knee0 = kd * (-lift0 - crouchBend * 1.6 - air * 1.15);
+      const knee1 = kd * (-lift1 - crouchBend * 1.6 - air * 1.15);
       model.hips[0].rotation.x = hip0;
       model.hips[1].rotation.x = hip1;
       model.knees[0].rotation.x = knee0;
@@ -425,7 +430,8 @@ export class View {
 
       // Torso: aim, counter-twist against the stride, lean into movement, recoil kick
       const fwd = (mech.vel.x * -Math.sin(yaw) + mech.vel.z * -Math.cos(yaw)) / mech.type.speed;
-      a.lean = approach(a.lean, mech.grounded ? fwd * 0.09 : -0.12 * air, 6, dt);
+      // torso rotation.x > 0 tilts the top backwards: lean forward when walking, slightly back in the air
+      a.lean = approach(a.lean, mech.grounded ? -fwd * 0.09 : 0.08 * air, 6, dt);
       const kick = (a.recoil[0] + a.recoil[1]) * 0.025;
 
       // Inertia: under-damped springs driven by acceleration and turn rate, so the heavy upper
@@ -441,7 +447,7 @@ export class View {
         a.sp[i + 1] += ((target - a.sp[i]) * 90 - a.sp[i + 1] * 11) * dt;
         a.sp[i] += a.sp[i + 1] * dt;
       };
-      spring(0, Math.max(-0.14, Math.min(0.14, -accF * 0.06)));
+      spring(0, Math.max(-0.14, Math.min(0.14, accF * 0.06))); // lags back when speeding up
       spring(2, Math.max(-0.12, Math.min(0.12, accS * 0.05 + turn * 0.025)));
       model.torso.rotation.set(a.lean - kick + a.sp[0], yaw + Math.sin(ph) * 0.07 * amp, -s * 0.03 * amp + a.sp[2]);
       model.torso.position.y = 6.35 + Math.sin(a.idle * 1.7 + 0.6) * 0.04 * (1 - amp);

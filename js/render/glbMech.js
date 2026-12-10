@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshBVH } from 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js';
 
 // Optional imported robot model (e.g. from an AI 3D generator) for the HD showcase.
 // The GLB is a single static mesh without a skeleton, so it is cut into body parts by height
@@ -19,7 +20,9 @@ let loading = null;
 export function loadMechGLB() {
   loading ??= (async () => {
     for (const url of URLS) {
-      try { return prepare((await new GLTFLoader().loadAsync(url)).scene); } catch { /* try next */ }
+      let gltf;
+      try { gltf = await new GLTFLoader().loadAsync(url); } catch { continue; }
+      try { return await prepare(gltf.scene); } catch (e) { console.warn('Robot model preparation failed', e); return null; }
     }
     console.warn('Robot model not available');
     return null;
@@ -27,7 +30,7 @@ export function loadMechGLB() {
   return loading;
 }
 
-function prepare(scene) {
+async function prepare(scene) {
   scene.updateMatrixWorld(true);
   const geos = [];
   let material = null;
@@ -52,6 +55,7 @@ function prepare(scene) {
 
   // Model-space position for triplanar texturing (stays continuous across the cut parts)
   geo.setAttribute('triPos', geo.attributes.position.clone());
+  if (!material?.map) await bakeZones(geo);
 
   // Leg pivot x: mean x of each side below the knees
   const pos = geo.attributes.position;
@@ -69,7 +73,8 @@ function prepare(scene) {
   for (let i = 0; i < pos.count; i += 3) {
     const cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
     const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
-    if (cy >= SPLIT_Y) { tri('torso', i); continue; }
+    // above the hips, or hanging beside the legs (arm cannons): torso
+    if (cy >= SPLIT_Y || Math.abs(cx) > Math.max(Math.abs(legX[0]), Math.abs(legX[1])) + 1.15) { tri('torso', i); continue; }
     const side = cx < 0 ? 0 : 1;
     tri((cy >= KNEE_Y ? 'thigh' : cy >= ANKLE_Y ? 'shin' : 'foot') + side, i);
   }
@@ -95,6 +100,88 @@ function prepare(scene) {
   return { parts, legX, material };
 }
 
+// ---- Colour zones for untextured models ----
+// Bakes per-vertex weights (dark, accent, visor, ambient occlusion) into a 'zw' attribute:
+// occlusion from short hemisphere rays (crevices, joints, pistons and undersides turn into dark
+// gunmetal), team-colour accents on exposed top surfaces of the shoulders and on the shin fronts,
+// and a glowing visor on the front of the head.
+const AO_RAYS = 10, AO_DIST = 1.4;
+
+async function bakeZones(geo) {
+  const pos = geo.attributes.position, nrm = geo.attributes.normal, N = pos.count;
+
+  // Unique vertices (non-indexed meshes repeat each vertex ~6x)
+  const map = new Map(), uid = new Uint32Array(N), up = [], un = [];
+  for (let i = 0; i < N; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key = `${Math.round(x * 2000)}|${Math.round(y * 2000)}|${Math.round(z * 2000)}`;
+    let u = map.get(key);
+    if (u === undefined) { u = up.length / 3; map.set(key, u); up.push(x, y, z); un.push(0, 0, 0); }
+    uid[i] = u;
+    un[u * 3] += nrm.getX(i); un[u * 3 + 1] += nrm.getY(i); un[u * 3 + 2] += nrm.getZ(i);
+  }
+  const U = up.length / 3;
+
+  // BVH over a copy (MeshBVH adds an index to the geometry it is given)
+  const bg = new THREE.BufferGeometry();
+  bg.setAttribute('position', pos.clone());
+  const bvh = new MeshBVH(bg);
+
+  // Fixed cosine-weighted hemisphere directions around +z
+  const dirs = [];
+  for (let k = 0; k < AO_RAYS; k++) {
+    const r = Math.sqrt((k + 0.5) / AO_RAYS), a = k * 2.39996;
+    dirs.push(new THREE.Vector3(r * Math.cos(a), r * Math.sin(a), Math.sqrt(1 - r * r)));
+  }
+  const ao = new Float32Array(U);
+  const ray = new THREE.Ray(), n = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let u = 0; u < U; u++) {
+    n.set(un[u * 3], un[u * 3 + 1], un[u * 3 + 2]).normalize();
+    t.set(Math.abs(n.x) < 0.9 ? 1 : 0, Math.abs(n.x) < 0.9 ? 0 : 1, 0).cross(n).normalize();
+    b.crossVectors(n, t);
+    let hits = 0;
+    for (const s of dirs) {
+      d.copy(t).multiplyScalar(s.x).addScaledVector(b, s.y).addScaledVector(n, s.z);
+      ray.origin.set(up[u * 3], up[u * 3 + 1], up[u * 3 + 2]).addScaledVector(n, 0.02);
+      ray.direction.copy(d);
+      if (bvh.raycastFirst(ray, THREE.DoubleSide, 0, AO_DIST)) hits++;
+    }
+    ao[u] = 1 - hits / AO_RAYS;
+    if (u % 3000 === 2999) await new Promise((r) => setTimeout(r, 0)); // keep the game responsive
+  }
+
+  // Head: top of the centre column; visor = forward-facing band below its top
+  let headTop = 0, headFront = Infinity;
+  for (let u = 0; u < U; u++) if (Math.abs(up[u * 3]) < 0.7) headTop = Math.max(headTop, up[u * 3 + 1]);
+  for (let u = 0; u < U; u++) {
+    const y = up[u * 3 + 1];
+    if (Math.abs(up[u * 3]) < 0.7 && y > headTop - 1.0) headFront = Math.min(headFront, up[u * 3 + 2]);
+  }
+  let shoulderTop = 0;
+  for (let u = 0; u < U; u++) if (Math.abs(up[u * 3]) > 1.6) shoulderTop = Math.max(shoulderTop, up[u * 3 + 1]);
+
+  const zw = new Float32Array(N * 4);
+  const ss = (e0, e1, x) => { const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return k * k * (3 - 2 * k); };
+  for (let i = 0; i < N; i++) {
+    const u = uid[i];
+    const x = up[u * 3], y = up[u * 3 + 1], z = up[u * 3 + 2];
+    n.set(un[u * 3], un[u * 3 + 1], un[u * 3 + 2]).normalize();
+    const o = ao[u];
+    const dark = ss(0.92, 0.74, o);
+    const exposed = ss(0.8, 0.92, o);
+    // accents: shoulder pad tops, shin fronts
+    const shoulder = Math.abs(x) > 1.6 && y > shoulderTop - 0.9 && n.y > 0.55 ? 1 : 0;
+    const shin = y > 1.5 && y < 2.4 && n.z < -0.55 ? 1 : 0;
+    const accent = Math.max(shoulder, shin) * exposed;
+    const visor = Math.abs(x) < 0.6 && y > headTop - 0.95 && y < headTop - 0.3 && n.z < -0.45 && z < headFront + 0.35 ? 1 : 0;
+    zw[i * 4] = dark * (1 - visor);
+    zw[i * 4 + 1] = accent * (1 - visor);
+    zw[i * 4 + 2] = visor;
+    zw[i * 4 + 3] = o;
+  }
+  geo.setAttribute('zw', new THREE.BufferAttribute(zw, 4));
+}
+
 const teamMats = new Map();
 function teamMaterial(base, teamColor, titan) {
   const key = `${teamColor}|${titan}`;
@@ -102,10 +189,10 @@ function teamMaterial(base, teamColor, titan) {
     // Untextured models (free generator tiers) get our own glossy armour paint
     const m = base.map ? base.clone() : new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.18 });
     // subtle team tint plus a faint team glow so sides stay readable
-    m.color = new THREE.Color(base.map ? 0xffffff : 0xe2e4e7).lerp(new THREE.Color(teamColor), 0.12);
+    m.color = new THREE.Color(base.map ? 0xffffff : 0xe8eaec).lerp(new THREE.Color(teamColor), base.map ? 0.12 : 0.04);
     if (titan) m.color.multiplyScalar(0.75);
     m.emissive = new THREE.Color(teamColor).multiplyScalar(0.06);
-    if (!base.map) triplanar(m);
+    if (!base.map) triplanar(m, new THREE.Color(teamColor));
     teamMats.set(key, m);
   }
   return teamMats.get(key);
@@ -123,20 +210,25 @@ export function setGlbDetail(set) {
   tri.on.value = set ? 1 : 0;
 }
 
-function triplanar(m) {
+function triplanar(m, accent) {
+  const uAccent = { value: accent };
+  m.customProgramCacheKey = () => 'glbTri';
   m.onBeforeCompile = (s) => {
+    s.uniforms.uAccent = uAccent;
     s.uniforms.uTriMap = tri.map;
     s.uniforms.uTriNor = tri.nor;
     s.uniforms.uTriRough = tri.rough;
     s.uniforms.uTriScale = tri.scale;
     s.uniforms.uTriOn = tri.on;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 triPos;\nvarying vec3 vTriPos;\nvarying vec3 vTriNrm;\nvarying vec3 vNm0;\nvarying vec3 vNm1;\nvarying vec3 vNm2;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTriPos = triPos;\nvTriNrm = normal;\nvNm0 = normalMatrix[0]; vNm1 = normalMatrix[1]; vNm2 = normalMatrix[2];');
+      .replace('#include <common>', '#include <common>\nattribute vec3 triPos;\nattribute vec4 zw;\nvarying vec4 vZw;\nvarying vec3 vTriPos;\nvarying vec3 vTriNrm;\nvarying vec3 vNm0;\nvarying vec3 vNm1;\nvarying vec3 vNm2;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvZw = zw;\nvTriPos = triPos;\nvTriNrm = normal;\nvNm0 = normalMatrix[0]; vNm1 = normalMatrix[1]; vNm2 = normalMatrix[2];');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uTriMap, uTriNor, uTriRough;
         uniform float uTriScale, uTriOn;
+        uniform vec3 uAccent;
+        varying vec4 vZw;
         varying vec3 vTriPos;
         varying vec3 vTriNrm;
         varying vec3 vNm0, vNm1, vNm2;
@@ -150,9 +242,23 @@ function triplanar(m) {
           vec3 c = triTex(uTriMap).rgb;
           float l = dot(c, vec3(0.299, 0.587, 0.114));
           diffuseColor.rgb *= mix(vec3(1.0), vec3(clamp(l * 1.9, 0.35, 1.15)), 0.85);
+        }
+        {
+          // colour zones: gunmetal in occluded areas, team accents, visor; then baked occlusion
+          vec3 detailF = diffuseColor.rgb / max(diffuse, vec3(0.001));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.09, 0.1) * detailF, vZw.x);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uAccent * detailF * 0.85, vZw.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.75, 0.9), vZw.z);
+          diffuseColor.rgb *= mix(0.3, 1.0, vZw.w);
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        if (uTriOn > 0.5) roughnessFactor = clamp(roughnessFactor * (0.6 + triTex(uTriRough).g * 0.9), 0.2, 1.0);`)
+        if (uTriOn > 0.5) roughnessFactor = clamp(roughnessFactor * (0.6 + triTex(uTriRough).g * 0.9), 0.2, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.42, vZw.x);
+        roughnessFactor = mix(roughnessFactor, 0.15, vZw.z);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor, 0.8, vZw.x);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(0.25, 1.5, 2.0) * vZw.z;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (uTriOn > 0.5) {
           // whiteout-blended triplanar normal in model space, then to view space
@@ -194,4 +300,5 @@ export function skinModel(model, glb, teamColor, titan) {
   }
   // the imported cannons are part of the torso; keep the gun groups only for recoil/muzzle data
   model.imported = true;
+  model.reverseKnee = true; // this design bends its knees backwards
 }
