@@ -14,6 +14,7 @@ Kommunikation mit dem Nutzer auf Deutsch. UI-Texte im Spiel auf Deutsch, Code un
 - Git-Repo + GitHub Pages: jeder Stand auf `main` ist direkt am Handy testbar.
 - Renderauflösung begrenzt: Pixel-Ratio-Cap mit Qualitätsstufen (Niedrig/Mittel/Hoch/Ultra), FPS-Anzeige im HUD.
 - Lokaler Testserver: `powershell -ExecutionPolicy Bypass -File tools/serve.ps1` → http://localhost:8080 (kein Node/Python auf dem Rechner).
+- Versionsstempel in `js/version.js` bei jedem Release aktualisieren (steht in der FPS-Anzeige). GitHub Pages cached Dateien 10 min (`max-age=600`).
 
 ## Steuerung
 **Handy:**

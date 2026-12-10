@@ -1,3 +1,4 @@
+import { VERSION } from '../version.js';
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 
@@ -145,7 +146,7 @@ export class Hud {
     this.fpsTime += dt;
     if (this.fpsTime >= 0.5) {
       const fps = Math.round(this.fpsFrames / this.fpsTime);
-      this.el.fps.textContent = `${fps} FPS · ${this.view.quality.label} · ${this.view.renderSize()}`;
+      this.el.fps.textContent = `${fps} FPS · ${this.view.quality.label} · ${this.view.renderSize()} · v${VERSION}`;
       this.fpsFrames = 0;
       this.fpsTime = 0;
     }
@@ -220,7 +221,9 @@ export class Hud {
     this.el.titanArc.style.strokeDashoffset = `${263.9 * (1 - charge)}`;
     this.el.titanPct.textContent = p.titanUsed ? '–' : `${Math.floor(charge * 100)}%`;
     this.el.titanGauge.classList.toggle('ready', p.titanReady());
-    this.el.jumpBtn.classList.toggle('cooldown', !!mech && mech.alive && (mech.slamming || (mech.grounded && mech.jumpCooldown > 0)));
+    const alive = !!mech && mech.alive;
+    this.el.jumpBtn.classList.toggle('air', alive && !mech.grounded && !mech.slamming);
+    this.el.jumpBtn.classList.toggle('cooldown', alive && mech.slamming);
 
     this.drawMinimap();
   }

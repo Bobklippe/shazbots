@@ -76,6 +76,11 @@ body.touch.playing #touch-ui { display: block; }
 #jump-btn .ring { fill: rgba(25, 45, 55, 0.55); stroke: rgba(150, 230, 240, 0.75); stroke-width: 3; }
 #jump-btn.pressed .ring { fill: rgba(120, 220, 235, 0.45); }
 #jump-btn.cooldown { filter: grayscale(1) brightness(0.7); }
+#jump-btn .icon-down { display: none; }
+#jump-btn.air .icon-up { display: none; }
+#jump-btn.air .icon-down { display: inline; }
+#jump-btn.air .ring { stroke: rgba(255, 190, 90, 0.95); fill: rgba(70, 40, 10, 0.55); }
+#jump-btn .shaft { fill: none; stroke: #e8fbff; stroke-width: 8; stroke-linecap: round; }
 #jump-btn .arc, #jump-btn .base { fill: none; stroke: #e8fbff; stroke-width: 6; stroke-linecap: round; }
 #jump-btn .head { fill: #e8fbff; }
 
