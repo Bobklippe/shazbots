@@ -1,7 +1,7 @@
 import { CONFIG, TICK } from './config.js';
 import { createCityMap } from './game/cityMap.js';
 import { Game } from './game/game.js';
-import { View } from './render/view.js';
+import { View, presetGfx } from './render/view.js';
 import { InputManager } from './input/input.js';
 import { setupTouch } from './input/touch.js';
 import { setupDesktop } from './input/desktop.js';
@@ -34,6 +34,9 @@ function loadSettings() {
   try { Object.assign(s, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* ignore */ }
   // New default values take over once from older saved settings; later changes are kept
   if ((s.defaultsRev ?? 0) < DEFAULTS_REV) Object.assign(s, defaults, { defaultsRev: DEFAULTS_REV });
+  // Graphics: individual options, filled from the chosen preset where missing
+  s.gfx = { ...presetGfx(s.quality), ...(s.gfx || {}) };
+  if (![0, 30, 60].includes(s.fpsCap)) s.fpsCap = 0;
   s.touchLayout = sanitizeLayout(s.touchLayout);
   if (!Number.isFinite(s.touchOpacity)) s.touchOpacity = DEFAULT_OPACITY;
   return s;
@@ -49,7 +52,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 const map = createCityMap();
 const view = new View(canvas, map);
-view.setQuality(settings.quality);
+view.setGraphics(settings.gfx);
 
 const input = new InputManager(settings);
 input.onTouchMode = (on) => document.body.classList.toggle('touch', on);
@@ -122,6 +125,8 @@ let acc = 0;
 
 function frame(now) {
   requestAnimationFrame(frame);
+  // optional frame-rate cap (steadier and cooler on weak phones); 1 ms slack for vsync jitter
+  if (settings.fpsCap && now - last < 1000 / settings.fpsCap - 1) return;
   let dt = (now - last) / 1000;
   last = now;
   if (dt > 0.1) dt = 0.1;

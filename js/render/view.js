@@ -16,15 +16,37 @@ import { Effects } from './effects.js';
 import { buildSky, bakeEnvironment, SKY_HORIZON } from './sky.js';
 import { setMaxAnisotropy, beamFade } from './textures.js';
 
-// bloom: glow post effect; msaa: samples of the HDR render target (anti-aliasing)
-export const QUALITY_LEVELS = [
-  { id: 'low', label: 'Niedrig', pixelRatio: 1.0, shadows: 0, bloom: false, msaa: 0 },
-  { id: 'medium', label: 'Mittel', pixelRatio: 1.5, shadows: 1024, bloom: true, msaa: 0 },
-  { id: 'high', label: 'Hoch', pixelRatio: 2.0, shadows: 2048, bloom: true, msaa: 4 },
-  { id: 'ultra', label: 'Ultra', pixelRatio: 3.0, shadows: 4096, bloom: true, msaa: 4, grade: true },
-  // Showcase: CC0 photo textures, HDR sky, ambient occlusion (heavier; downloads ~19 MB once)
-  { id: 'hd', label: 'HD-Demo', pixelRatio: 2.0, shadows: 4096, bloom: true, msaa: 4, grade: true, ao: true, hd: true },
+// Graphics are a set of independent options; the presets only fill them in.
+// res: pixel-ratio cap; shadows: shadow map size (0 = off); bloom: glow; msaa: anti-aliasing
+// samples; grade: colour grading; ao: ambient occlusion; lights: dynamic flash lights;
+// clouds: animated cloud layer; particles: share of particles spawned; photo: CC0 photo
+// textures + HDR sky (~19 MB once); robot: AI-generated robot model
+export const GFX_OPTIONS = [
+  { key: 'res', label: 'Auflösung', opts: [[0.5, '0.5×'], [0.75, '0.75×'], [1, '1×'], [1.5, '1.5×'], [2, '2×'], [3, '3×']] },
+  { key: 'shadows', label: 'Schatten', opts: [[0, 'Aus'], [1024, 'Niedrig'], [2048, 'Mittel'], [4096, 'Hoch']] },
+  { key: 'bloom', label: 'Leuchteffekte', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'msaa', label: 'Kantenglättung', opts: [[0, 'Aus'], [2, '2×'], [4, '4×']] },
+  { key: 'lights', label: 'Lichtblitze', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'particles', label: 'Partikel', opts: [[0.35, 'Wenig'], [0.65, 'Mittel'], [1, 'Viel']] },
+  { key: 'clouds', label: 'Wolken', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'grade', label: 'Farbstimmung', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'ao', label: 'Umgebungsschatten', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'photo', label: 'Fototexturen', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'robot', label: 'KI-Roboter', opts: [[false, 'Aus'], [true, 'An']] },
 ];
+const G = (res, shadows, bloom, msaa, lights, particles, clouds, grade, ao, photo, robot) =>
+  ({ res, shadows, bloom, msaa, lights, particles, clouds, grade, ao, photo, robot });
+export const QUALITY_LEVELS = [
+  { id: 'minimal', label: 'Minimal', gfx: G(0.6, 0, false, 0, false, 0.35, false, false, false, false, false) },
+  { id: 'low', label: 'Niedrig', gfx: G(1, 0, false, 0, false, 0.65, false, false, false, false, false) },
+  { id: 'medium', label: 'Mittel', gfx: G(1.5, 1024, true, 0, true, 1, true, false, false, false, false) },
+  { id: 'high', label: 'Hoch', gfx: G(2, 2048, true, 4, true, 1, true, false, false, false, false) },
+  { id: 'ultra', label: 'Ultra', gfx: G(3, 4096, true, 4, true, 1, true, true, false, false, false) },
+  { id: 'hd', label: 'HD-Demo', gfx: G(2, 4096, true, 4, true, 1, true, true, true, true, true) },
+];
+export const presetGfx = (id) => ({ ...(QUALITY_LEVELS.find((l) => l.id === id) || QUALITY_LEVELS[2]).gfx });
+// Which preset matches these options exactly (null = custom)
+export const matchPreset = (g) => QUALITY_LEVELS.find((l) => GFX_OPTIONS.every((o) => l.gfx[o.key] === g[o.key]))?.id ?? null;
 
 
 // Colour grading after tone mapping: a little more contrast and saturation, warm highlights,
@@ -98,12 +120,21 @@ export class View {
     window.visualViewport?.addEventListener('resize', () => this.resize());
   }
 
-  setQuality(id) {
-    const q = QUALITY_LEVELS.find((l) => l.id === id) || QUALITY_LEVELS[1];
+  setQuality(id) { this.setGraphics(presetGfx(id)); }
+
+  setGraphics(g) {
+    const preset = matchPreset(g);
+    const q = { ...g, pixelRatio: g.res, label: QUALITY_LEVELS.find((l) => l.id === preset)?.label ?? 'Eigene' };
     this.quality = q;
     const hadShadows = this.renderer.shadowMap.enabled;
+    const oldType = this.renderer.shadowMap.type;
     this.renderer.shadowMap.enabled = q.shadows > 0;
+    // soft filtering costs ~4x the samples; only worth it with sharper maps
+    this.renderer.shadowMap.type = q.shadows >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.sun.castShadow = q.shadows > 0;
+    this.effects.setLights(q.lights);
+    this.effects.setDensity(q.particles);
+    this.sky.material.uniforms.uClouds.value = q.clouds ? 1 : 0;
     if (q.shadows > 0) {
       const s = this.sun.shadow;
       s.mapSize.set(q.shadows, q.shadows);
@@ -113,7 +144,7 @@ export class View {
       s.map?.dispose();
       s.map = null;
     }
-    if (hadShadows !== this.renderer.shadowMap.enabled) {
+    if (hadShadows !== this.renderer.shadowMap.enabled || oldType !== this.renderer.shadowMap.type) {
       this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     }
     // Post-processing chain (rebuilt when the quality changes)
@@ -122,33 +153,38 @@ export class View {
     this.gtao = null;
     this.composer?.dispose();
     this.composer = null;
-    if (q.bloom) {
+    this.bloom = null;
+    // Without any post effect the scene renders straight to the screen (cheapest path)
+    if (q.bloom || q.ao || q.grade || q.msaa > 0) {
       const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.msaa });
       const composer = new EffectComposer(this.renderer, rt);
       composer.addPass(new RenderPass(this.scene, this.camera));
       if (q.ao) {
-        // Contact shadows in corners and under objects (HD only: needs the HDR sky as background)
+        // Contact shadows in corners and under objects
         this.gtao = new GTAOPass(this.scene, this.camera, 256, 256);
         this.gtao.updateGtaoMaterial({ radius: 3.5, distanceExponent: 1.5, thickness: 2, scale: 1.1, samples: 12 });
         this.gtao.blendIntensity = 0.85;
         composer.addPass(this.gtao);
       }
-      // photo sky lights sunlit leaves above 1.0, so HD blooms only real light sources
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, q.hd ? 1.6 : 1.0);
-      composer.addPass(this.bloom);
+      if (q.bloom) {
+        // photo sky lights sunlit leaves above 1.0, so with it only real light sources bloom
+        this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.55, q.photo ? 1.6 : 1.0);
+        composer.addPass(this.bloom);
+      }
       composer.addPass(new OutputPass());
       if (q.grade) composer.addPass(new ShaderPass(GRADE_SHADER));
       this.composer = composer;
     }
-    this.setHD(!!q.hd);
+    this.setPhoto(q.photo);
+    this.setRobot(q.robot);
     this.resize();
   }
 
-  // Procedural robot, or in HD the imported model hung on the same rig
+  // Procedural robot, or the imported model hung on the same rig
   makeModel(mech) {
     const color = CONFIG.teams[mech.team].color;
     const model = buildMechModel(mech.type, color);
-    if (this.hdWanted && this.glb) skinModel(model, this.glb, color, !!mech.type.titan);
+    if (this.robotActive && this.glb) skinModel(model, this.glb, color, !!mech.type.titan);
     model.torso.rotation.order = 'YXZ';
     model.legs.rotation.order = 'YXZ';
     return model;
@@ -167,13 +203,33 @@ export class View {
     }
   }
 
-  // Optional photo textures + HDR sky (loaded on first use, reverted when leaving HD)
-  setHD(on) {
+  // Optional AI-generated robot model (loaded on first use)
+  setRobot(on) {
+    this.robotWanted = on;
+    if (!on) {
+      if (this.robotActive) {
+        this.robotActive = false;
+        this.rebuildModels();
+      }
+      return;
+    }
+    loadMechGLB().then((glb) => {
+      this.glb = glb;
+      if (this.robotWanted && glb && !this.robotActive) {
+        this.robotActive = true;
+        this.rebuildModels();
+      }
+    });
+  }
+
+  // Optional photo textures + HDR sky (loaded on first use, reverted when switched off)
+  setPhoto(on) {
     this.hdWanted = on;
     if (!on) {
       if (this.hdActive) {
         revertHD();
         setRobotDetail(null);
+        setGlbDetail(null);
         this.scene.background = null;
         this.scene.environment = this.proceduralEnv;
         this.scene.environmentIntensity = this.envIntensityProc ?? this.scene.environmentIntensity;
@@ -183,10 +239,6 @@ export class View {
       }
       return;
     }
-    loadMechGLB().then((glb) => {
-      this.glb = glb;
-      if (this.hdWanted && glb) this.rebuildModels();
-    });
     loadHD(this.renderer).then((hd) => {
       if (!this.hdWanted || this.hdActive) return;
       this.proceduralEnv ??= this.scene.environment;
@@ -205,6 +257,7 @@ export class View {
         this.sky.visible = false;
       }
       this.hdActive = true;
+      this.rebuildModels(); // robots pick up the panel detail
     }).catch((e) => console.warn('HD assets failed to load', e));
   }
 

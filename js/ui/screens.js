@@ -1,6 +1,6 @@
 import { CONFIG } from '../config.js';
 import { MECH_TYPES } from '../game/defs.js';
-import { QUALITY_LEVELS } from '../render/view.js';
+import { QUALITY_LEVELS, GFX_OPTIONS, presetGfx, matchPreset } from '../render/view.js';
 import { lookFactor } from '../input/input.js';
 import { enhanceSliders } from './sliders.js';
 
@@ -32,18 +32,41 @@ export class Screens {
     $('btn-newmatch').addEventListener('click', () => { this.closeMenu(); this.onNewMatch(); });
     $('btn-again').addEventListener('click', () => this.onNewMatch());
 
+    // Graphics: presets fill in every option; each option can then be changed on its own
+    const applyGfx = () => {
+      settings.quality = matchPreset(settings.gfx) ?? 'custom';
+      view.setGraphics(settings.gfx);
+      saveSettings();
+      this.syncMenu();
+    };
+    const segButton = (box, text, data, onClick) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      b.dataset.v = data;
+      b.addEventListener('click', onClick);
+      box.appendChild(b);
+    };
     const qbox = $('quality-options');
     for (const q of QUALITY_LEVELS) {
-      const b = document.createElement('button');
-      b.textContent = q.label;
-      b.dataset.q = q.id;
-      b.addEventListener('click', () => {
-        settings.quality = q.id;
-        view.setQuality(q.id);
-        saveSettings();
-        this.syncMenu();
-      });
-      qbox.appendChild(b);
+      segButton(qbox, q.label, q.id, () => { settings.gfx = presetGfx(q.id); applyGfx(); });
+    }
+    const details = $('gfx-details');
+    for (const o of GFX_OPTIONS) {
+      const label = document.createElement('label');
+      label.textContent = o.label;
+      const box = document.createElement('div');
+      box.className = 'seg';
+      box.dataset.key = o.key;
+      for (const [v, text] of o.opts) segButton(box, text, String(v), () => { settings.gfx[o.key] = v; applyGfx(); });
+      details.append(label, box);
+    }
+    $('gfx-toggle').addEventListener('click', () => {
+      details.classList.toggle('hidden');
+      this.syncMenu();
+    });
+    for (const [v, text] of [[0, 'Unbegrenzt'], [60, '60'], [30, '30']]) {
+      segButton($('fps-options'), text, String(v), () => { settings.fpsCap = v; saveSettings(); this.syncMenu(); });
     }
     const bindSlider = (id, key, base) => {
       const el = $(id);
@@ -104,7 +127,14 @@ export class Screens {
   }
 
   syncMenu() {
-    for (const b of $('quality-options').children) b.classList.toggle('active', b.dataset.q === this.settings.quality);
+    const s = this.settings;
+    for (const b of $('quality-options').children) b.classList.toggle('active', b.dataset.v === s.quality);
+    for (const box of $('gfx-details').querySelectorAll('.seg')) {
+      for (const b of box.children) b.classList.toggle('active', b.dataset.v === String(s.gfx[box.dataset.key]));
+    }
+    const open = !$('gfx-details').classList.contains('hidden');
+    $('gfx-toggle').textContent = `Grafik im Detail ${open ? '▴' : '▾'}${s.quality === 'custom' ? ' (eigene Einstellung)' : ''}`;
+    for (const b of $('fps-options').children) b.classList.toggle('active', b.dataset.v === String(s.fpsCap));
     this.syncLook();
     $('sens-mouse').value = (this.settings.lookSensitivityMouse / CONFIG.lookSensitivityMouse).toFixed(2);
     $('volume').value = this.settings.volume;

@@ -34,6 +34,7 @@ const pfrag = /* glsl */ `
 class ParticlePool {
   constructor(scene, max, additive, map) {
     this.max = max;
+    this.density = 1;
     this.n = 0;
     this.pos = new Float32Array(max * 3);
     this.vel = new Float32Array(max * 3);
@@ -68,6 +69,7 @@ class ParticlePool {
   }
 
   emit(x, y, z, vx, vy, vz, life, s0, s1, r, g, b, a, drag = 0, grav = 0) {
+    if (this.density < 1 && Math.random() > this.density) return; // graphics option
     let i = this.n;
     if (i >= this.max) {
       // replace the oldest-looking particle (cheap: random slot)
@@ -141,6 +143,8 @@ export class Effects {
       scene.add(l);
       this.lights.push(l);
     }
+
+    this.lightsOn = true;
 
     // Ground shockwave rings
     this.rings = [];
@@ -324,6 +328,17 @@ export class Effects {
   }
 
   // ---- per frame ----
+
+  // Graphics options: dynamic flash lights (each one costs on every lit pixel) and particle share
+  setLights(on) {
+    if (on === this.lightsOn) return;
+    this.lightsOn = on;
+    for (const l of this.lights) { if (on) this.scene.add(l); else this.scene.remove(l); }
+  }
+
+  setDensity(d) {
+    this.glow.density = this.smoke.density = d;
+  }
 
   update(dt) {
     this.time += dt;
