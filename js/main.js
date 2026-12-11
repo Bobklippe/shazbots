@@ -48,7 +48,8 @@ const saveSettings = () => {
 };
 
 installAutoFullscreen();
-document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+// block page gestures, except native scrolling inside menus (sliders block their own)
+document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.screen')) e.preventDefault(); }, { passive: false });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 const map = createCityMap();

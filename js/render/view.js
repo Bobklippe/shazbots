@@ -31,14 +31,15 @@ export const GFX_OPTIONS = [
   { key: 'clouds', label: 'Wolken', opts: [[false, 'Aus'], [true, 'An']] },
   { key: 'grade', label: 'Farbstimmung', opts: [[false, 'Aus'], [true, 'An']] },
   { key: 'ao', label: 'Umgebungsschatten', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'pbr', label: 'Materialien', opts: [[false, 'Einfach'], [true, 'Realistisch']] },
   { key: 'photo', label: 'Fototexturen', opts: [[false, 'Aus'], [true, 'An']] },
   { key: 'robot', label: 'KI-Roboter', opts: [[false, 'Aus'], [true, 'An']] },
 ];
-const G = (res, shadows, bloom, msaa, lights, particles, clouds, grade, ao, photo, robot) =>
-  ({ res, shadows, bloom, msaa, lights, particles, clouds, grade, ao, photo, robot });
+const G = (res, shadows, bloom, msaa, lights, particles, clouds, grade, ao, photo, robot, pbr = true) =>
+  ({ res, shadows, bloom, msaa, lights, particles, clouds, grade, ao, photo, robot, pbr });
 export const QUALITY_LEVELS = [
-  { id: 'minimal', label: 'Minimal', gfx: G(0.6, 0, false, 0, false, 0.35, false, false, false, false, false) },
-  { id: 'low', label: 'Niedrig', gfx: G(1, 0, false, 0, false, 0.65, false, false, false, false, false) },
+  { id: 'minimal', label: 'Minimal', gfx: G(0.6, 0, false, 0, false, 0.35, false, false, false, false, false, false) },
+  { id: 'low', label: 'Niedrig', gfx: G(1, 0, false, 0, false, 0.65, false, false, false, false, false, false) },
   { id: 'medium', label: 'Mittel', gfx: G(1.5, 1024, true, 0, true, 1, true, false, false, false, false) },
   { id: 'high', label: 'Hoch', gfx: G(2, 2048, true, 4, true, 1, true, false, false, false, false) },
   { id: 'ultra', label: 'Ultra', gfx: G(3, 4096, true, 4, true, 1, true, true, false, false, false) },
@@ -176,6 +177,7 @@ export class View {
       if (q.grade) composer.addPass(new ShaderPass(GRADE_SHADER));
       this.composer = composer;
     }
+    this.refreshMaterials();
     this.setPhoto(q.photo);
     this.setRobot(q.robot);
     this.resize();
@@ -186,6 +188,7 @@ export class View {
     const color = CONFIG.teams[mech.team].color;
     const model = buildMechModel(mech.type, color);
     if (this.robotActive && this.glb) skinModel(model, this.glb, color, !!mech.type.titan);
+    if (this.quality?.pbr === false) this.simplify(model.root);
     model.torso.rotation.order = 'YXZ';
     model.legs.rotation.order = 'YXZ';
     return model;
@@ -202,6 +205,34 @@ export class View {
       this.scene.add(model.root);
       this.models.set(mech, model);
     }
+  }
+
+  // Simple materials: Lambert instead of PBR, far cheaper per pixel on weak graphics chips.
+  // The PBR originals stay attached and come back when switched off.
+  refreshMaterials() {
+    this.scene.traverse((o) => { if (o.material?.userData?.pbr) o.material = o.material.userData.pbr; });
+    for (const l of this.lamberts?.values() ?? []) l.dispose();
+    this.lamberts = new Map();
+    if (this.quality.pbr === false) this.simplify(this.scene);
+  }
+
+  simplify(root) {
+    root.traverse((o) => {
+      const m = o.material;
+      if (!m?.isMeshStandardMaterial) return;
+      let l = this.lamberts.get(m);
+      if (!l) {
+        l = new THREE.MeshLambertMaterial({
+          color: m.color, map: m.map, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
+          transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors,
+          flatShading: m.flatShading, alphaTest: m.alphaTest, depthWrite: m.depthWrite,
+        });
+        if (m.onBeforeCompile) { l.onBeforeCompile = m.onBeforeCompile; l.customProgramCacheKey = m.customProgramCacheKey; }
+        l.userData.pbr = m;
+        this.lamberts.set(m, l);
+      }
+      o.material = l;
+    });
   }
 
   // Optional AI-generated robot model (loaded on first use)
@@ -258,6 +289,7 @@ export class View {
         this.sky.visible = false;
       }
       this.hdActive = true;
+      this.refreshMaterials();
       this.rebuildModels(); // robots pick up the panel detail
     }).catch((e) => console.warn('HD assets failed to load', e));
   }
@@ -323,6 +355,13 @@ export class View {
       }
     } else a.good = 0;
     if (s !== a.scale) { a.scale = s; this.resize(); }
+  }
+
+  gpuName() {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return String(name).replace(/^ANGLE \((.*)\)$/, '$1').replace(/ Direct3D.*$/, '');
   }
 
   renderSize() {

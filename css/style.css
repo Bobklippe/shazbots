@@ -430,3 +430,8 @@ input[type=range] { touch-action: none; cursor: pointer; }
 .gfx-details { display: contents; }
 .gfx-details label { padding-left: 12px; font-size: 13px; }
 .gfx-details .seg button { padding: 5px 9px; font-size: 13px; }
+/* No mouse pointer over the game while playing (pointer lock hides it too, this covers the gaps) */
+body.playing:not(.touch), body.playing:not(.touch) * { cursor: none !important; }
+/* Menus scroll with a finger; the rest of the page stays gesture-free */
+.screen { touch-action: pan-x pan-y; overscroll-behavior: contain; }
+#menu-close { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); background: rgba(20,26,34,0.85); color: #fff; font-size: 22px; cursor: pointer; z-index: 5; }

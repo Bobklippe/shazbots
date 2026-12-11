@@ -27,6 +27,7 @@ export class Screens {
 
     $('menu-btn').addEventListener('click', () => this.openMenu());
     $('btn-resume').addEventListener('click', () => this.closeMenu());
+    $('menu-close').addEventListener('click', () => this.closeMenu());
     $('btn-layout').addEventListener('click', () => onEditLayout());
     $('btn-selfdestruct').addEventListener('click', () => { this.onSelfDestruct(); this.closeMenu(); });
     $('btn-newmatch').addEventListener('click', () => { this.closeMenu(); this.onNewMatch(); });
@@ -141,6 +142,7 @@ export class Screens {
   }
 
   syncMenu() {
+    $('gpu-info').textContent = `Grafikchip: ${this.view.gpuName()}`;
     const s = this.settings;
     for (const b of $('quality-options').children) b.classList.toggle('active', b.dataset.v === s.quality);
     for (const box of $('gfx-details').querySelectorAll('.seg')) {
