@@ -67,7 +67,13 @@ export class Hud {
     });
 
     game.on('damage', (target, amount, attacker) => {
-      if (attacker && attacker === pilot.mech && target.team !== pilot.team) this.hitT = 0.12;
+      if (attacker && attacker === pilot.mech && target.team !== pilot.team) {
+        this.hitT = 0.12;
+        // running damage total for the current attack on this enemy
+        if (this.dmgTarget !== target) { this.dmgTarget = target; this.dmgSum = 0; }
+        this.dmgSum += amount;
+        this.dmgLast = game.time;
+      }
       if (target === pilot.mech) this.dmgT = 0.35;
     });
     game.on('mechDestroyed', (mech, attacker) => {
@@ -295,6 +301,10 @@ export class Hud {
       t = game.aimTarget(me, cam.position, _dirV);
     }
     this.target = t;
+    // damage counter: reset when aiming at someone else, fade 2 s after the last hit
+    const sumEl = $('dmg-sum');
+    if (this.dmgTarget && ((t && t !== this.dmgTarget) || !this.dmgTarget.alive || game.time - this.dmgLast > 2)) this.dmgTarget = null;
+    sumEl.textContent = this.dmgTarget && t === this.dmgTarget ? Math.round(this.dmgSum) : '';
     if (!t) { box.classList.add('hidden'); return; }
     // frame from projected foot and head points; width from the robot's proportions
     _v.copy(t.pos);
