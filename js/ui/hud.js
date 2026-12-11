@@ -1,6 +1,21 @@
 import { VERSION } from '../version.js';
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { EFFECTS } from '../game/defs.js';
+
+// Small line icons for status effects (24x24, drawn in currentColor)
+const FX_ICONS = {
+  speed: '<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>',
+  shield: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/>',
+  lifesteal: '<path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z"/><path d="M12 11v6M9 14h6"/>',
+  slamHeal: '<path d="M12 3v10M8 9l4 4 4-4M4 19h16"/><path d="M18 4v4M16 6h4"/>',
+  slow: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9"/>',
+  frozen: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+  rust: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  poison: '<path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z"/><path d="M10 12l4 4M14 12l-4 4"/>',
+};
+const fxSvg = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${FX_ICONS[id] || '<circle cx="12" cy="12" r="6"/>'}</svg>`;
+const _dirV = new THREE.Vector3();
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -191,10 +206,14 @@ export class Hud {
     }
 
     this.updateLabels();
+    this.updateTarget();
 
     this.slowT -= dt;
     if (this.slowT > 0) return;
     this.slowT = 0.1;
+
+    this.renderEffects($('fx-self'), this.pilot.mech);
+    this.renderEffects($('fx-target'), this.target);
 
     // Team points (own team left in blue) + player slots
     const own = this.pilot.team, max = CONFIG.teamPoints;
@@ -264,6 +283,44 @@ export class Hud {
     this.el.jumpBtn.classList.toggle('cooldown', alive && mech.slamming);
 
     this.drawMinimap();
+  }
+
+  // Enemy under the crosshair (camera ray) gets a thin frame; its effects show on the left
+  updateTarget() {
+    const game = this.game, me = this.pilot.mech, box = $('target-box');
+    let t = null;
+    if (me?.alive) {
+      const cam = this.view.camera;
+      cam.getWorldDirection(_dirV);
+      t = game.aimTarget(me, cam.position, _dirV);
+    }
+    this.target = t;
+    if (!t) { box.classList.add('hidden'); return; }
+    // frame from projected foot and head points; width from the robot's proportions
+    _v.copy(t.pos);
+    this.view.project(_v, _p);
+    const bx = _p.x, by = _p.y;
+    _v.y += t.height * 1.15;
+    this.view.project(_v, _p);
+    const h = Math.max(16, by - _p.y), w = Math.max(14, h * 0.75);
+    box.classList.remove('hidden');
+    box.style.left = `${bx - w / 2}px`;
+    box.style.top = `${_p.y}px`;
+    box.style.width = `${w}px`;
+    box.style.height = `${h}px`;
+  }
+
+  // Effect column: icon (blue = buff, red = debuff) plus a small remaining-seconds number
+  renderEffects(el, mech) {
+    const list = mech?.alive ? mech.effects : [];
+    const key = list.map((e) => e.id + (e.until == null ? '' : Math.ceil(e.until - this.game.time))).join('|');
+    if (el._key === key) return;
+    el._key = key;
+    el.innerHTML = list.map((e) => {
+      const def = EFFECTS[e.id] || { name: e.id, good: true };
+      const secs = e.until == null ? '' : `<small>${Math.max(0, Math.ceil(e.until - this.game.time))}s</small>`;
+      return `<div class="fx ${def.good ? 'good' : 'bad'}" title="${def.name}">${fxSvg(e.id)}${secs}</div>`;
+    }).join('');
   }
 
   updateLabels() {

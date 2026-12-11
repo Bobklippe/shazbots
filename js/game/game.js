@@ -302,6 +302,34 @@ export class Game {
     return dealt;
   }
 
+  // Timed (or permanent with duration null) status effect; refreshes an existing one
+  addEffect(mech, id, duration = null) {
+    const until = duration == null ? null : this.time + duration;
+    const e = mech.effects.find((x) => x.id === id);
+    if (e) e.until = until == null || e.until == null ? null : Math.max(e.until, until);
+    else mech.effects.push({ id, until });
+  }
+
+  // Enemy under a ray (crosshair). Each robot has a generous hit volume around its
+  // centre that grows slightly with distance; the front one along the ray wins.
+  aimTarget(mech, origin, dir, range = 500) {
+    let best = null, bestT = Infinity;
+    for (const e of this.mechs) {
+      if (!e.alive || e === mech || e.team === mech.team) continue;
+      e.center(_a);
+      _b.subVectors(_a, origin);
+      const t = _b.dot(dir);
+      if (t <= 0 || t > range || t >= bestT) continue;
+      const off = _b.addScaledVector(dir, -t).length();
+      const reach = Math.max(e.radius * 1.5, e.height * 0.7) + t * 0.02;
+      if (off > reach) continue;
+      e.center(_a);
+      if (this.world.blocked(origin.x, origin.y, origin.z, _a.x, _a.y, _a.z)) continue;
+      best = e; bestT = t;
+    }
+    return best;
+  }
+
   heal(mech, amount) {
     if (!mech.alive || amount <= 0) return;
     const before = mech.hp;

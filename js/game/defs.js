@@ -94,3 +94,16 @@ export const DRONE_TYPES = {
     ],
   },
 };
+
+// Status effects on robots. good: shown blue (buff), otherwise red (debuff).
+// Robots carry a list of { id, until } (until = game time, null = permanent).
+export const EFFECTS = {
+  speed:     { name: 'Tempo',            good: true },
+  shield:    { name: 'Schild',           good: true },
+  lifesteal: { name: 'Lebensraub',       good: true },
+  slamHeal:  { name: 'Aufprall-Heilung', good: true },
+  slow:      { name: 'Verlangsamt',      good: false },
+  frozen:    { name: 'Eingefroren',      good: false },
+  rust:      { name: 'Verrostet',        good: false },
+  poison:    { name: 'Vergiftet',        good: false },
+};

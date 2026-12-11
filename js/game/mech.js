@@ -71,6 +71,12 @@ export class Mech {
     const sh = this.drone?.shieldAbility;
     this.shieldMax = sh ? Math.round(this.maxHp * sh.value) : 0;
     this.shield = this.shieldMax;
+    // Status effects { id, until } – permanent ones from the drone, timed ones via game.addEffect
+    this.effects = [];
+    if (this.drone?.speedBonus) this.effects.push({ id: 'speed', until: null });
+    if (sh) this.effects.push({ id: 'shield', until: null });
+    if (this.drone?.lifesteal) this.effects.push({ id: 'lifesteal', until: null });
+    if (this.drone?.slamHeal) this.effects.push({ id: 'slamHeal', until: null });
     this.lastHitT = -99;
     this.blastReadyAt = 0; // landing blast cooldown (game time)
     this.fromJump = false;
@@ -104,6 +110,10 @@ export class Mech {
   }
 
   step(dt, cmd, game) {
+    // drop expired timed effects
+    if (this.effects.some((e) => e.until != null && e.until <= game.time)) {
+      this.effects = this.effects.filter((e) => e.until == null || e.until > game.time);
+    }
     this.prevPos.copy(this.pos);
     this.prevYaw = this.yaw;
     this.prevLegYaw = this.legYaw;
