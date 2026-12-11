@@ -54,6 +54,7 @@ export class Hud {
     this.rel = (team) => (team === pilot.team ? 0 : 1);
     this.buildSlots(game, pilot);
     this.locked = null;
+    this.cycled = new Set();
     if (!this.lockListen) { this.lockListen = true; window.addEventListener('shazbots:lock', () => { this.lockReq = true; }); }
     this.el.feed.innerHTML = '';
     this.el.banner.classList.remove('show');
@@ -301,22 +302,24 @@ export class Hud {
     if (me?.alive) {
       const cam = this.view.camera;
       cam.getWorldDirection(_dirV);
-      const under = game.aimTargets(me, cam.position, _dirV);
-      aimed = under[0] || null;
-      // a locked target stays selected while it lives and the crosshair stays within ~20°
+      // without pressing anything, the enemy under or closest to the crosshair is framed
+      aimed = game.aimTarget(me, cam.position, _dirV);
+      // a locked target stays selected while it lives and the crosshair stays within ~25°
       const L = this.locked;
       if (L) {
         L.center(_v).sub(cam.position).normalize();
-        if (!L.alive || _v.dot(_dirV) < Math.cos(0.35)) this.locked = null;
+        if (!L.alive || _v.dot(_dirV) < Math.cos(0.44)) { this.locked = null; this.cycled.clear(); }
       }
       if (this.lockReq) {
-        // press: lock the front enemy under the crosshair; further presses step backwards through
-        // enemies standing close behind it (wrapping round); with a single one, a press releases
-        const i = under.indexOf(this.locked);
-        if (!under.length) this.locked = null;
-        else if (i < 0) this.locked = under[0];
-        else if (under.length === 1) this.locked = null;
-        else this.locked = under[(i + 1) % under.length];
+        // presses step outwards from the crosshair through all enemies within ~20° of it:
+        // each press takes the closest one not picked yet; after the last one it starts over.
+        // With a single enemy around, a second press releases.
+        const near = game.aimTargets(me, cam.position, _dirV);
+        if (!this.locked) this.cycled.clear();
+        let next = near.find((e) => !this.cycled.has(e));
+        if (!next) { this.cycled.clear(); next = near[0]; }
+        if (!next || (next === this.locked && near.length === 1)) { this.locked = null; this.cycled.clear(); }
+        else { this.locked = next; this.cycled.add(next); }
       }
       t = this.locked || aimed;
     } else this.locked = null;

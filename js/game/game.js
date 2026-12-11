@@ -9,6 +9,8 @@ const _eye = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _aim = new THREE.Vector3();
 const _muz = new THREE.Vector3();
+// target picking radii around the crosshair (tan of the angle): auto frame / lock cycling
+const AIM_AUTO = 0.1, AIM_CYCLE = 0.36;
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _box = {};
@@ -310,17 +312,16 @@ export class Game {
     else mech.effects.push({ id, until });
   }
 
-  // Enemy under a ray (crosshair). Each robot has a generous hit volume around its
-  // centre that grows slightly with distance; the front one along the ray wins.
+  // Enemy the crosshair points at, or the one closest to it within a small radius around it.
+  // Display only: weapon hits still use the exact hit boxes.
   aimTarget(mech, origin, dir, range = 500) {
-    return this.aimTargets(mech, origin, dir, range)[0] || null;
+    return this.aimTargets(mech, origin, dir, range, AIM_AUTO)[0] || null;
   }
 
-  // All enemies inside that volume, nearest first (for cycling through stacked targets).
-  // Display only: weapon hits still use the exact hit boxes.
-  aimTargets(mech, origin, dir, range = 500) {
-    // angular offset from the ray and angular size of each robot's volume (as seen on screen)
-    const all = [];
+  // All visible enemies within `radius` (tan of the angle) of the crosshair, ordered outwards:
+  // robots under the crosshair first (front to back), then by their distance from it on screen.
+  aimTargets(mech, origin, dir, range = 500, radius = AIM_CYCLE) {
+    const list = [];
     for (const e of this.mechs) {
       if (!e.alive || e === mech || e.team === mech.team) continue;
       e.center(_a);
@@ -328,20 +329,14 @@ export class Game {
       const t = _b.dot(dir);
       if (t <= 0 || t > range) continue;
       const off = _b.addScaledVector(dir, -t).length();
+      // generous volume around the robot, slightly growing with distance so far robots stay pickable
       const reach = Math.max(e.radius * 1.5, e.height * 0.7) + t * 0.02;
-      all.push({ e, t, a: off / t, r: reach / t });
+      const d = Math.max(0, (off - reach) / t);
+      if (d > radius || !this.visibleFrom(origin, e)) continue;
+      list.push({ e, t, d });
     }
-    // the front robot under the crosshair, then everything that overlaps it on screen
-    // (robots standing close behind or beside it), nearest first
-    all.sort((x, y) => x.t - y.t);
-    const front = all.find((x) => x.a <= x.r && this.visibleFrom(origin, x.e));
-    if (!front) return [];
-    const list = [front.e];
-    for (const x of all) {
-      if (x === front || x.a > front.r + x.r) continue;
-      if (this.visibleFrom(origin, x.e)) list.push(x.e);
-    }
-    return list;
+    list.sort((x, y) => x.d - y.d || x.t - y.t);
+    return list.map((x) => x.e);
   }
 
   // robots behind cover are not selectable; robots behind other robots are
