@@ -392,6 +392,10 @@ export class Hud {
       bar.style.width = `${(m.hp / m.maxHp) * 100}%`;
       bar.style.background = CONFIG.teams[this.rel(m.team)].css;
     }
-    for (let i = n; i < this.labelPool.length; i++) this.labelPool[i].style.display = 'none';
+    for (let i = n; i < this.labelPool.length; i++) {
+      const el = this.labelPool[i];
+      el.style.display = 'none';
+      el.classList.remove('targeted', 'locked');
+    }
   }
 }

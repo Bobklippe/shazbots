@@ -319,7 +319,8 @@ export class Game {
   // All enemies inside that volume, nearest first (for cycling through stacked targets).
   // Display only: weapon hits still use the exact hit boxes.
   aimTargets(mech, origin, dir, range = 500) {
-    const list = [];
+    // angular offset from the ray and angular size of each robot's volume (as seen on screen)
+    const all = [];
     for (const e of this.mechs) {
       if (!e.alive || e === mech || e.team === mech.team) continue;
       e.center(_a);
@@ -328,13 +329,25 @@ export class Game {
       if (t <= 0 || t > range) continue;
       const off = _b.addScaledVector(dir, -t).length();
       const reach = Math.max(e.radius * 1.5, e.height * 0.7) + t * 0.02;
-      if (off > reach) continue;
-      e.center(_a);
-      // robots behind cover are skipped, robots behind other robots are kept
-      if (this.world.blocked(origin.x, origin.y, origin.z, _a.x, _a.y, _a.z)) continue;
-      list.push({ e, t });
+      all.push({ e, t, a: off / t, r: reach / t });
     }
-    return list.sort((a, b) => a.t - b.t).map((x) => x.e);
+    // the front robot under the crosshair, then everything that overlaps it on screen
+    // (robots standing close behind or beside it), nearest first
+    all.sort((x, y) => x.t - y.t);
+    const front = all.find((x) => x.a <= x.r && this.visibleFrom(origin, x.e));
+    if (!front) return [];
+    const list = [front.e];
+    for (const x of all) {
+      if (x === front || x.a > front.r + x.r) continue;
+      if (this.visibleFrom(origin, x.e)) list.push(x.e);
+    }
+    return list;
+  }
+
+  // robots behind cover are not selectable; robots behind other robots are
+  visibleFrom(origin, e) {
+    e.center(_a);
+    return !this.world.blocked(origin.x, origin.y, origin.z, _a.x, _a.y, _a.z);
   }
 
   heal(mech, amount) {
