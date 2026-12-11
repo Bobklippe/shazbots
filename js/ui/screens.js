@@ -239,9 +239,9 @@ export class Screens {
     this.closeMenu();
     const title = winner === 2 ? 'Unentschieden' : winner === p.team ? 'Sieg!' : 'Niederlage';
     $('end-title').textContent = title;
-    $('end-title').style.color = winner === 2 ? '#fff' : CONFIG.teams[winner].css;
+    $('end-title').style.color = winner === 2 ? '#fff' : CONFIG.teams[winner === p.team ? 0 : 1].css;
     $('end-stats').innerHTML = `
-      <div><span style="color:${CONFIG.teams[0].css}">${CONFIG.teams[0].name} ${g.score[0]}</span> : <span style="color:${CONFIG.teams[1].css}">${g.score[1]} ${CONFIG.teams[1].name}</span></div>
+      <div>Teampunkte: <span style="color:${CONFIG.teams[0].css}">Wir ${Math.ceil(g.teamPoints[p.team])}</span> : <span style="color:${CONFIG.teams[1].css}">${Math.ceil(g.teamPoints[1 - p.team])} Gegner</span></div>
       <div>Abschüsse: ${p.kills} · Verlorene Roboter: ${p.deaths}</div>`;
     $('end-screen').classList.remove('hidden');
   }

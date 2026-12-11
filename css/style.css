@@ -438,3 +438,13 @@ body.playing:not(.touch), body.playing:not(.touch) * { cursor: none !important; 
 .bar.shield { height: 9px; }
 .bar.shield span { font-size: 8px; line-height: 9px; }
 #shield-fill { height: 100%; background: linear-gradient(#8fe3ff, #3aa9e0); width: 100%; }
+/* Team points + player slots in the top bar */
+#scorebar .tp { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 15px; }
+#scorebar .track { width: 110px; height: 7px; }
+#scorebar .blue .track { transform: scaleX(-1); }
+.slots { display: flex; gap: 2px; }
+.slots .slot { width: 15px; height: 16px; opacity: 1; transition: opacity 0.2s, filter 0.2s; }
+.slots .slot svg { width: 100%; height: 100%; display: block; }
+.slots .slot.away { opacity: 0.45; filter: grayscale(1); }
+.slots .slot.out { opacity: 0.25; filter: grayscale(1); }
+.slots .slot.me { outline: 1px solid rgba(255,255,255,0.8); outline-offset: 1px; border-radius: 3px; }

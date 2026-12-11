@@ -35,6 +35,9 @@ export class Hud {
   attach(game, pilot) {
     this.game = game;
     this.pilot = pilot;
+    // Colours are relative to the viewer: own team always blue, the enemy always red
+    this.rel = (team) => (team === pilot.team ? 0 : 1);
+    this.buildSlots(game, pilot);
     this.el.feed.innerHTML = '';
     this.el.banner.classList.remove('show');
     this.buildMinimapBase();
@@ -53,17 +56,41 @@ export class Hud {
       if (target === pilot.mech) this.dmgT = 0.35;
     });
     game.on('mechDestroyed', (mech, attacker) => {
-      const name = (m) => `<b style="color:${CONFIG.teams[m.team].css}">${m.pilot.name}</b>`;
+      const name = (m) => `<b style="color:${CONFIG.teams[this.rel(m.team)].css}">${m.pilot.name}</b>`;
       const text = attacker && attacker !== mech ? `${name(attacker)} ⟶ ${name(mech)}` : `${name(mech)} hat sich selbst zerstört`;
       this.feed(text);
     });
     game.on('pointOwner', (pt) => {
-      if (pt.owner >= 0) this.banner(`${CONFIG.teams[pt.owner].name} hat Punkt ${pt.id} erobert`, CONFIG.teams[pt.owner].css);
+      if (pt.owner >= 0) this.banner(`${pt.owner === pilot.team ? 'Wir haben' : 'Gegner hat'} Punkt ${pt.id} erobert`, CONFIG.teams[this.rel(pt.owner)].css);
       else this.banner(`Punkt ${pt.id} neutralisiert`, '#ffffff');
     });
     game.on('titanReady', (p) => {
       if (p === pilot) this.banner('Titan bereit! Wähle ihn beim nächsten Einsatz.', '#ffd23f');
     });
+  }
+
+  // One robot head per player: own team left (blue), enemy right (red); greyed while choosing
+  // a robot or waiting to respawn, faded when out of robots
+  buildSlots(game, pilot) {
+    const head = (c) => `<svg viewBox="0 0 16 16"><rect x="7" y="0.5" width="2" height="3" fill="${c}"/><rect x="2.5" y="3" width="11" height="9" rx="2.5" fill="${c}"/><rect x="4.5" y="6" width="7" height="2.6" rx="1.2" fill="#0d1218"/><rect x="5" y="12.3" width="6" height="3" rx="1" fill="${c}" opacity="0.7"/></svg>`;
+    this.slotEls = [];
+    for (const [id, mine] of [['slots-blue', true], ['slots-red', false]]) {
+      const box = document.getElementById(id);
+      box.innerHTML = '';
+      const css = CONFIG.teams[mine ? 0 : 1].css;
+      const team = game.pilots.filter((p) => (p.team === pilot.team) === mine);
+      if (mine) team.sort((a, b) => (a === pilot ? -1 : b === pilot ? 1 : 0));
+      for (const p of team) {
+        const el = document.createElement('div');
+        el.className = 'slot' + (p === pilot ? ' me' : '');
+        el.title = p.name;
+        el.innerHTML = head(css);
+        box.appendChild(el);
+        this.slotEls.push({ pilot: p, el });
+      }
+    }
+    // the own player sits next to the score, enemies mirror that
+    document.getElementById('slots-blue').style.flexDirection = 'row-reverse';
   }
 
   feed(html) {
@@ -113,7 +140,7 @@ export class Hud {
     g.drawImage(this.minimapBase, 0, 0);
     for (const pt of game.points) {
       const p = this.toMap(pt.x, pt.z);
-      g.fillStyle = pt.owner >= 0 ? CONFIG.teams[pt.owner].css : '#e8e8e8';
+      g.fillStyle = pt.owner >= 0 ? CONFIG.teams[this.rel(pt.owner)].css : '#e8e8e8';
       g.globalAlpha = 0.35;
       g.beginPath(); g.arc(p.x, p.y, (pt.radius / 480) * size, 0, Math.PI * 2); g.fill();
       g.globalAlpha = 1;
@@ -126,7 +153,7 @@ export class Hud {
       const ally = m.team === this.pilot.team;
       if (!ally && game.time - m.spotted[this.pilot.team] > 0.6) continue;
       const p = this.toMap(m.pos.x, m.pos.z);
-      g.fillStyle = CONFIG.teams[m.team].css;
+      g.fillStyle = CONFIG.teams[this.rel(m.team)].css;
       if (m === me) {
         const flip = this.pilot.team === 1 ? -1 : 1;
         const a = -m.yaw;
@@ -169,17 +196,23 @@ export class Hud {
     if (this.slowT > 0) return;
     this.slowT = 0.1;
 
-    // Score + points
-    const lim = CONFIG.scoreLimit;
-    this.el.scoreBlue.textContent = game.score[0];
-    this.el.scoreRed.textContent = game.score[1];
-    this.el.barBlue.style.width = `${Math.min(100, (game.score[0] / lim) * 100)}%`;
-    this.el.barRed.style.width = `${Math.min(100, (game.score[1] / lim) * 100)}%`;
+    // Team points (own team left in blue) + player slots
+    const own = this.pilot.team, max = CONFIG.teamPoints;
+    const tp = [game.teamPoints[own], game.teamPoints[1 - own]];
+    this.el.scoreBlue.textContent = Math.ceil(tp[0]);
+    this.el.scoreRed.textContent = Math.ceil(tp[1]);
+    this.el.barBlue.style.width = `${(tp[0] / max) * 100}%`;
+    this.el.barRed.style.width = `${(tp[1] / max) * 100}%`;
+    for (const s of this.slotEls) {
+      const st = s.pilot.state;
+      s.el.classList.toggle("away", st === "selecting" || st === "dead");
+      s.el.classList.toggle("out", st === "out");
+    }
     game.points.forEach((pt, i) => {
       const el = this.pointEls[i];
       const team = pt.progress < 0 ? 0 : 1;
       const pct = Math.abs(pt.progress) * 100;
-      el.style.background = `conic-gradient(${CONFIG.teams[team].css} ${pct}%, rgba(20,26,34,0.7) 0)`;
+      el.style.background = `conic-gradient(${CONFIG.teams[this.rel(team)].css} ${pct}%, rgba(20,26,34,0.7) 0)`;
       el.classList.toggle('owned', pt.owner >= 0);
       el.classList.toggle('contested', pt.contested);
     });
@@ -256,10 +289,10 @@ export class Hud {
       el.style.display = '';
       el.style.transform = `translate(${_p.x.toFixed(1)}px, ${_p.y.toFixed(1)}px) translate(-50%, -100%)`;
       el.firstChild.textContent = m.pilot.name;
-      el.firstChild.style.color = CONFIG.teams[m.team].css;
+      el.firstChild.style.color = CONFIG.teams[this.rel(m.team)].css;
       const bar = el.lastChild.firstChild;
       bar.style.width = `${(m.hp / m.maxHp) * 100}%`;
-      bar.style.background = CONFIG.teams[m.team].css;
+      bar.style.background = CONFIG.teams[this.rel(m.team)].css;
     }
     for (let i = n; i < this.labelPool.length; i++) this.labelPool[i].style.display = 'none';
   }

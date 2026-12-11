@@ -56,7 +56,7 @@ export class Game {
     this.pilots = [];
     this.projectiles = [];
     this.points = map.capturePoints.map((p) => ({ ...p, owner: -1, progress: 0, contested: false, counts: [0, 0] }));
-    this.score = [0, 0];
+    this.teamPoints = [CONFIG.teamPoints, CONFIG.teamPoints]; // drained by the enemy's points
     this.scoreAcc = 0;
     this.over = false;
     this.winner = -1;
@@ -376,20 +376,28 @@ export class Game {
       if (pt.progress <= -1) pt.owner = 0;
       else if (pt.progress >= 1) pt.owner = 1;
       else if ((pt.owner === 0 && pt.progress > 0) || (pt.owner === 1 && pt.progress < 0)) pt.owner = -1;
-      if (pt.owner !== prevOwner) this.emit('pointOwner', pt, prevOwner);
+      if (pt.owner !== prevOwner) {
+        if (pt.owner >= 0) this.drainTeam(1 - pt.owner, CONFIG.captureLoss);
+        this.emit('pointOwner', pt, prevOwner);
+      }
     }
 
     this.scoreAcc += dt;
     while (this.scoreAcc >= 1) {
       this.scoreAcc -= 1;
-      for (const pt of this.points) if (pt.owner >= 0) this.score[pt.owner]++;
+      for (const pt of this.points) if (pt.owner >= 0) this.drainTeam(1 - pt.owner, CONFIG.drainPerPoint);
     }
+  }
+
+  drainTeam(team, amount) {
+    this.teamPoints[team] = Math.max(0, this.teamPoints[team] - amount);
   }
 
   checkEnd() {
     let winner = -1;
-    if (this.score[0] >= CONFIG.scoreLimit || this.score[1] >= CONFIG.scoreLimit) {
-      winner = this.score[0] === this.score[1] ? 2 : this.score[0] > this.score[1] ? 0 : 1;
+    const tp = this.teamPoints;
+    if (tp[0] <= 0 || tp[1] <= 0) {
+      winner = tp[0] <= 0 && tp[1] <= 0 ? 2 : tp[0] <= 0 ? 1 : 0;
     } else {
       const active = [0, 1].map((t) => this.pilots.some((p) => p.team === t && p.state !== 'out'));
       if (!active[0] && !active[1]) winner = 2;

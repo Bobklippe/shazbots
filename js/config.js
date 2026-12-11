@@ -8,16 +8,20 @@ export const CONFIG = {
   teamSize: 6,
 
   playerHangar: ['strider', 'strider', 'strider', 'strider', 'strider'],
-  botHangar: ['strider', 'strider', 'strider'],
+  botHangar: ['strider', 'strider', 'strider', 'strider', 'strider'],
   titanType: 'colossus',
   // Testing aid: the human player can pick the titan at any time, as often as wanted.
-  titanAlwaysAvailable: true,
+  titanAlwaysAvailable: false,
 
   // Titan charge: fraction gained per point of damage dealt and per second alive.
   titanChargePerDamage: 1 / 9000,
   titanChargePerSecond: 1 / 240,
 
-  scoreLimit: 500,
+  // Team points: each team starts with teamPoints. Every point held by the enemy drains
+  // drainPerPoint per second, every enemy capture costs captureLoss at once. 0 = defeat.
+  teamPoints: 1000,
+  drainPerPoint: 1,
+  captureLoss: 40,
   respawnDelay: 2.5,
   captureRatePerMech: 1 / 7, // progress per second per robot (progress range -1..1)
   selfDestructDelay: 3,

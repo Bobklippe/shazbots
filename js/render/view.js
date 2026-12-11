@@ -123,6 +123,9 @@ export class View {
     window.visualViewport?.addEventListener('resize', () => this.resize());
   }
 
+  // Team colour index relative to the viewer: own team blue (0), enemy red (1)
+  rel(team) { return this.localPilot && team !== this.localPilot.team ? 1 : 0; }
+
   setQuality(id) { this.setGraphics(presetGfx(id)); }
 
   setGraphics(g) {
@@ -194,7 +197,7 @@ export class View {
 
   // Procedural robot, or the imported model hung on the same rig
   makeModel(mech) {
-    const color = CONFIG.teams[mech.team].color;
+    const color = CONFIG.teams[this.rel(mech.team)].color;
     const model = buildMechModel(mech.type, color);
     if (this.robotActive && this.glb) skinModel(model, this.glb, color, !!mech.type.titan);
     if (this.quality?.pbr === false) this.simplify(model.root);
@@ -459,7 +462,7 @@ export class View {
 
       this.models.set(mech, model);
       if (mech.drone) {
-        const dv = new DroneVisual(mech, CONFIG.teams[mech.team].color);
+        const dv = new DroneVisual(mech, CONFIG.teams[this.rel(mech.team)].color);
         if (this.quality?.pbr === false) this.simplify(dv.root);
         this.droneVisuals.set(mech, dv);
         this.scene.add(dv.root);
@@ -467,7 +470,7 @@ export class View {
       this.scene.add(model.root);
       if (near(mech.pos)) {
         fx.blast(_v.copy(mech.pos).setY(mech.pos.y + 1), mech.scale);
-        fx.ring(mech.pos, 10 * mech.scale, CONFIG.teams[mech.team].color, 0.6);
+        fx.ring(mech.pos, 10 * mech.scale, CONFIG.teams[this.rel(mech.team)].color, 0.6);
       }
     });
     game.on('mechDestroyed', (mech) => {
@@ -668,12 +671,12 @@ export class View {
     this.game.points.forEach((pt, i) => {
       const vis = this.pointVisuals[i];
       const teamIdx = pt.progress < 0 ? 0 : 1;
-      const col = neutral.clone().lerp(new THREE.Color(CONFIG.teams[teamIdx].color), Math.abs(pt.progress));
+      const col = neutral.clone().lerp(new THREE.Color(CONFIG.teams[this.rel(teamIdx)].color), Math.abs(pt.progress));
       vis.ringMat.color.copy(col).multiplyScalar(1.6);
       vis.dashMat.color.copy(col).multiplyScalar(1.6);
       vis.discMat.color.copy(col);
       vis.beamMat.color.copy(col).multiplyScalar(0.8);
-      vis.labelMat.color.copy(pt.owner >= 0 ? new THREE.Color(CONFIG.teams[pt.owner].color).lerp(neutral, 0.3) : neutral);
+      vis.labelMat.color.copy(pt.owner >= 0 ? new THREE.Color(CONFIG.teams[this.rel(pt.owner)].color).lerp(neutral, 0.3) : neutral);
       vis.discMat.opacity = pt.contested ? 0.2 + 0.12 * Math.sin(this.game.time * 8) : 0.12;
       vis.dashes.rotation.y += dt * (pt.contested ? 1.2 : 0.25);
       vis.beamMat.opacity = 0.28 + 0.06 * Math.sin(this.time * 2 + i);
