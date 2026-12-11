@@ -66,7 +66,21 @@ export class Screens {
       this.syncMenu();
     });
     for (const [v, text] of [[0, 'Unbegrenzt'], [60, '60'], [30, '30']]) {
-      segButton($('fps-options'), text, String(v), () => { settings.fpsCap = v; saveSettings(); this.syncMenu(); });
+      segButton($('fps-options'), text, String(v), () => {
+        settings.fpsCap = v;
+        view.setAutoRes(settings.autoRes, v || 60);
+        saveSettings();
+        this.syncMenu();
+      });
+    }
+    // Auto resolution aims at the frame-rate cap (60 when unlimited)
+    for (const [v, text] of [[false, 'Aus'], [true, 'An']]) {
+      segButton($('autores-options'), text, String(v), () => {
+        settings.autoRes = v;
+        view.setAutoRes(v, settings.fpsCap || 60);
+        saveSettings();
+        this.syncMenu();
+      });
     }
     const bindSlider = (id, key, base) => {
       const el = $(id);
@@ -135,6 +149,7 @@ export class Screens {
     const open = !$('gfx-details').classList.contains('hidden');
     $('gfx-toggle').textContent = `Grafik im Detail ${open ? '▴' : '▾'}${s.quality === 'custom' ? ' (eigene Einstellung)' : ''}`;
     for (const b of $('fps-options').children) b.classList.toggle('active', b.dataset.v === String(s.fpsCap));
+    for (const b of $('autores-options').children) b.classList.toggle('active', b.dataset.v === String(s.autoRes));
     this.syncLook();
     $('sens-mouse').value = (this.settings.lookSensitivityMouse / CONFIG.lookSensitivityMouse).toFixed(2);
     $('volume').value = this.settings.volume;

@@ -97,6 +97,7 @@ export class View {
     scene.environmentIntensity = 0.75;
     this.camera = new THREE.PerspectiveCamera(68, 1, 0.5, 2000);
     this.camYaw = 0;
+    this.ar = { on: false, target: 60, scale: 1, t: 0, frames: 0, good: 0, blockUntil: 0, lastUp: -99, check: null, floor: 0.5, floorUntil: 0 };
     this.time = 0;
 
     scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x5f554a, 0.9));
@@ -263,7 +264,9 @@ export class View {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const pr = Math.min(window.devicePixelRatio || 1, this.quality ? this.quality.pixelRatio : 1.5);
+    const base = Math.min(window.devicePixelRatio || 1, this.quality ? this.quality.pixelRatio : 1.5);
+    // auto resolution scales below the chosen cap, never under 0.4 (or the cap if lower)
+    const pr = Math.max(Math.min(base, 0.4), base * this.ar.scale);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     if (this.composer) {
@@ -275,9 +278,56 @@ export class View {
     this.effects.setViewport(h * pr, this.camera.fov);
   }
 
+  // Auto resolution: lower the render resolution while the frame rate misses the target,
+  // raise it again slowly when there is headroom; an upscale that fails blocks raising for 20 s
+  setAutoRes(on, target) {
+    const a = this.ar;
+    a.on = on;
+    a.target = target;
+    a.t = a.frames = a.good = 0;
+    if (!on && a.scale !== 1) { a.scale = 1; this.resize(); }
+  }
+
+  tuneResolution(dt) {
+    const a = this.ar;
+    if (!a.on) return;
+    a.t += dt;
+    a.frames++;
+    if (a.t < 1) return;
+    const fps = a.frames / a.t;
+    a.t = a.frames = 0;
+    let s = a.scale;
+    if (a.check) {
+      // the last step down must have helped; if not, the device is CPU-bound: undo and stay
+      const prev = a.check;
+      a.check = null;
+      if (fps < prev.fps * 1.08) {
+        a.floor = prev.scale;
+        a.floorUntil = this.time + 30;
+        a.scale = prev.scale;
+        this.resize();
+        return;
+      }
+    }
+    const floor = this.time < a.floorUntil ? a.floor : 0.5;
+    if (fps < a.target * 0.88 && s > floor) {
+      a.check = { fps, scale: s };
+      s = Math.max(floor, s * (fps < a.target * 0.6 ? 0.8 : 0.88));
+      a.good = 0;
+      if (this.time - a.lastUp < 4) a.blockUntil = this.time + 20;
+    } else if (fps > a.target * 0.95) {
+      if (++a.good >= 4 && this.time > a.blockUntil && s < 1) {
+        s = Math.min(1, s * 1.08);
+        a.good = 0;
+        a.lastUp = this.time;
+      }
+    } else a.good = 0;
+    if (s !== a.scale) { a.scale = s; this.resize(); }
+  }
+
   renderSize() {
     const s = this.renderer.getDrawingBufferSize(_v);
-    return `${s.x}×${s.y}`;
+    return `${s.x}×${s.y}${this.ar.on ? ` (auto ${Math.round(this.ar.scale * 100)} %)` : ''}`;
   }
 
   buildPointVisual(p) {
@@ -396,6 +446,7 @@ export class View {
 
   render(alpha, dt) {
     this.time += dt;
+    this.tuneResolution(dt);
     const game = this.game;
     if (game) {
       this.updateMechs(alpha, dt);

@@ -37,6 +37,7 @@ function loadSettings() {
   // Graphics: individual options, filled from the chosen preset where missing
   s.gfx = { ...presetGfx(s.quality), ...(s.gfx || {}) };
   if (![0, 30, 60].includes(s.fpsCap)) s.fpsCap = 0;
+  if (typeof s.autoRes !== 'boolean') s.autoRes = true;
   s.touchLayout = sanitizeLayout(s.touchLayout);
   if (!Number.isFinite(s.touchOpacity)) s.touchOpacity = DEFAULT_OPACITY;
   return s;
@@ -53,6 +54,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 const map = createCityMap();
 const view = new View(canvas, map);
 view.setGraphics(settings.gfx);
+view.setAutoRes(settings.autoRes, settings.fpsCap || 60);
 
 const input = new InputManager(settings);
 input.onTouchMode = (on) => document.body.classList.toggle('touch', on);
