@@ -48,20 +48,25 @@
     </svg>
     <svg id="wheel" class="tctl" data-layout="wheel" viewBox="0 0 200 200">
       <defs>
-        <clipPath id="clip-seg-0"><path d="M82.99 196.51 A98 98 0 0 1 82.99 3.49 L89.58 40.91 A60 60 0 0 0 89.58 159.09 Z"></path></clipPath>
-        <clipPath id="clip-seg-1"><path d="M117.01 3.49 A98 98 0 0 1 117.01 196.51 L110.42 159.09 A60 60 0 0 0 110.42 40.91 Z"></path></clipPath>
+        <clipPath id="clip-seg-0"><path d="M22.77 160.33 A98 98 0 0 1 93.16 2.24 L95.81 40.15 A60 60 0 0 0 52.72 136.94 Z"></path></clipPath>
+        <clipPath id="clip-seg-1"><path d="M106.84 2.24 A98 98 0 0 1 177.23 160.33 L147.28 136.94 A60 60 0 0 0 104.19 40.15 Z"></path></clipPath>
       </defs>
       <g id="wheel-seg-0" class="seg">
-        <path d="M82.99 196.51 A98 98 0 0 1 82.99 3.49 L89.58 40.91 A60 60 0 0 0 89.58 159.09 Z"></path>
-        <rect id="mag-0" class="mag" x="0" y="4" width="100" height="192" clip-path="url(#clip-seg-0)"></rect>
-        <text class="num" x="22" y="92">1</text>
-        <text id="ammo-0" class="ammo" x="22" y="116"></text>
+        <path d="M22.77 160.33 A98 98 0 0 1 93.16 2.24 L95.81 40.15 A60 60 0 0 0 52.72 136.94 Z"></path>
+        <rect id="mag-0" class="mag" x="0" y="2" width="100" height="160" data-y0="2" data-y1="162" clip-path="url(#clip-seg-0)"></rect>
+        <text class="num" x="30" y="62">1</text>
+        <text id="ammo-0" class="ammo" x="35" y="86"></text>
       </g>
       <g id="wheel-seg-1" class="seg">
-        <path d="M117.01 3.49 A98 98 0 0 1 117.01 196.51 L110.42 159.09 A60 60 0 0 0 110.42 40.91 Z"></path>
-        <rect id="mag-1" class="mag" x="100" y="4" width="100" height="192" clip-path="url(#clip-seg-1)"></rect>
-        <text class="num" x="178" y="92">2</text>
-        <text id="ammo-1" class="ammo" x="178" y="116"></text>
+        <path d="M106.84 2.24 A98 98 0 0 1 177.23 160.33 L147.28 136.94 A60 60 0 0 0 104.19 40.15 Z"></path>
+        <rect id="mag-1" class="mag" x="100" y="2" width="100" height="160" data-y0="2" data-y1="162" clip-path="url(#clip-seg-1)"></rect>
+        <text class="num" x="170" y="62">2</text>
+        <text id="ammo-1" class="ammo" x="165" y="86"></text>
+      </g>
+      <g id="wheel-lock" class="seg lock">
+        <path d="M170.50 168.08 A98 98 0 0 1 29.50 168.08 L56.84 141.68 A60 60 0 0 0 143.16 141.68 Z"></path>
+        <path class="icon" d="M89 172 V166 H95 M105 166 H111 V172 M111 186 V192 H105 M95 192 H89 V186"></path>
+        <circle class="icon dot" cx="100" cy="179" r="2.5"></circle>
       </g>
       <g id="wheel-center" class="center">
         <circle cx="100" cy="100" r="54"></circle>
@@ -106,7 +111,7 @@
   <div id="select-screen" class="screen hidden">
     <h1 id="select-title">Wähle deinen Roboter</h1>
     <div id="robot-cards"></div>
-    <p class="hint">PC: WASD laufen · Maus zielen · LMB/RMB feuern · Leertaste Sprung · K Selbstzerstörung · Esc Menü</p>
+    <p class="hint">PC: WASD laufen · Maus zielen · LMB/RMB feuern · Leertaste Sprung · F Ziel festhalten · K Selbstzerstörung · Esc Menü</p>
   </div>
 
   <div id="menu-screen" class="screen hidden">

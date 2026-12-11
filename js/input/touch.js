@@ -93,6 +93,13 @@ export function setupTouch(input) {
     const r = wheel.getBoundingClientRect();
     const rad = r.width / 2;
     const dx = e.clientX - (r.left + rad), dy = e.clientY - (r.top + rad);
+    // bottom ring segment (134°–226° from the top, clockwise) toggles the target lock
+    const ang = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
+    if (Math.hypot(dx, dy) >= rad * WHEEL_CENTER && ang > 130 && ang < 230) {
+      window.dispatchEvent(new Event('shazbots:lock'));
+      pointers.set(e.pointerId, { kind: 'look', x: e.clientX, y: e.clientY });
+      return;
+    }
     let part, groups;
     if (Math.hypot(dx, dy) < rad * WHEEL_CENTER) { part = 'all'; groups = [0, 1]; }
     else { part = dx < 0 ? 0 : 1; groups = [part]; }

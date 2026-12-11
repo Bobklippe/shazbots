@@ -35,6 +35,7 @@ export function setupDesktop(input, canvas, { onUnlock, onSelfDestruct, canLock 
     if (e.repeat) return;
     if (e.code === 'KeyK' && locked()) onSelfDestruct();
     if (e.code === 'Space' && locked()) input.pressJump();
+    if (e.code === 'KeyF' && locked()) window.dispatchEvent(new Event('shazbots:lock'));
     input.keys.add(e.code);
   });
   window.addEventListener('keyup', (e) => input.keys.delete(e.code));

@@ -53,6 +53,8 @@ export class Hud {
     // Colours are relative to the viewer: own team always blue, the enemy always red
     this.rel = (team) => (team === pilot.team ? 0 : 1);
     this.buildSlots(game, pilot);
+    this.locked = null;
+    if (!this.lockListen) { this.lockListen = true; window.addEventListener('shazbots:lock', () => { this.lockReq = true; }); }
     this.el.feed.innerHTML = '';
     this.el.banner.classList.remove('show');
     this.buildMinimapBase();
@@ -263,9 +265,10 @@ export class Hud {
             ? Math.min(...ws.filter((w) => w.reloadT > 0).map((w) => 1 - w.reloadT / w.def.reload))
             : ws.reduce((s, w) => s + w.ammo, 0) / ws.reduce((s, w) => s + w.def.magazine, 0);
         }
-        const h = 192 * Math.max(0, Math.min(1, frac));
-        this.el.mag[g].setAttribute('y', (196 - h).toFixed(1));
-        this.el.mag[g].setAttribute('height', h.toFixed(1));
+        const m = this.el.mag[g], y0 = +m.dataset.y0, y1 = +m.dataset.y1;
+        const h = (y1 - y0) * Math.max(0, Math.min(1, frac));
+        m.setAttribute('y', (y1 - h).toFixed(1));
+        m.setAttribute('height', h.toFixed(1));
         this.el.seg[g].classList.toggle('reloading', reloading);
         return reloading ? '↻' : `${ws.reduce((s, w) => s + w.ammo, 0)}`;
       });
@@ -294,13 +297,27 @@ export class Hud {
   // Enemy under the crosshair (camera ray) gets a thin frame; its effects show on the left
   updateTarget() {
     const game = this.game, me = this.pilot.mech, box = $('target-box');
-    let t = null;
+    let t = null, aimed = null;
     if (me?.alive) {
       const cam = this.view.camera;
       cam.getWorldDirection(_dirV);
-      t = game.aimTarget(me, cam.position, _dirV);
-    }
+      aimed = game.aimTarget(me, cam.position, _dirV);
+      // a locked target stays selected while it lives and the crosshair stays within ~20°
+      const L = this.locked;
+      if (L) {
+        L.center(_v).sub(cam.position).normalize();
+        if (!L.alive || _v.dot(_dirV) < Math.cos(0.35)) this.locked = null;
+      }
+      if (this.lockReq) {
+        // press: lock the enemy under the crosshair; pressing on the locked one (or empty space) releases
+        this.locked = aimed && aimed !== this.locked ? aimed : null;
+      }
+      t = this.locked || aimed;
+    } else this.locked = null;
+    this.lockReq = false;
     this.target = t;
+    box.classList.toggle("locked", !!this.locked);
+    $("wheel-lock").classList.toggle("active", !!this.locked);
     // damage counter: reset when aiming at someone else, fade 2 s after the last hit
     const sumEl = $('dmg-sum');
     if (this.dmgTarget && ((t && t !== this.dmgTarget) || !this.dmgTarget.alive || game.time - this.dmgLast > 2)) this.dmgTarget = null;
