@@ -174,7 +174,7 @@ export class Hud {
     for (const m of game.mechs) {
       if (!m.alive) continue;
       const ally = m.team === this.pilot.team;
-      if (!ally && game.time - m.spotted[this.pilot.team] > 0.6) continue;
+      if (!ally && m !== this.target && game.time - m.spotted[this.pilot.team] > 0.6) continue;
       const p = this.toMap(m.pos.x, m.pos.z);
       g.fillStyle = CONFIG.teams[this.rel(m.team)].css;
       if (m === me) {
@@ -213,8 +213,8 @@ export class Hud {
       if (this.bannerT <= 0) this.el.banner.classList.remove('show');
     }
 
-    this.updateLabels();
     this.updateTarget();
+    this.updateLabels();
 
     this.slowT -= dt;
     if (this.slowT > 0) return;
@@ -301,7 +301,8 @@ export class Hud {
     if (me?.alive) {
       const cam = this.view.camera;
       cam.getWorldDirection(_dirV);
-      aimed = game.aimTarget(me, cam.position, _dirV);
+      const under = game.aimTargets(me, cam.position, _dirV);
+      aimed = under[0] || null;
       // a locked target stays selected while it lives and the crosshair stays within ~20°
       const L = this.locked;
       if (L) {
@@ -309,8 +310,13 @@ export class Hud {
         if (!L.alive || _v.dot(_dirV) < Math.cos(0.35)) this.locked = null;
       }
       if (this.lockReq) {
-        // press: lock the enemy under the crosshair; pressing on the locked one (or empty space) releases
-        this.locked = aimed && aimed !== this.locked ? aimed : null;
+        // press: lock the front enemy under the crosshair; further presses step backwards through
+        // enemies standing close behind it (wrapping round); with a single one, a press releases
+        const i = under.indexOf(this.locked);
+        if (!under.length) this.locked = null;
+        else if (i < 0) this.locked = under[0];
+        else if (under.length === 1) this.locked = null;
+        else this.locked = under[(i + 1) % under.length];
       }
       t = this.locked || aimed;
     } else this.locked = null;
@@ -356,7 +362,7 @@ export class Hud {
     for (const m of game.mechs) {
       if (!m.alive || m === me) continue;
       const ally = m.team === this.pilot.team;
-      if (!ally && game.time - m.spotted[this.pilot.team] > 0.6) continue;
+      if (!ally && m !== this.target && game.time - m.spotted[this.pilot.team] > 0.6) continue;
       _v.lerpVectors(m.prevPos, m.pos, 1);
       _v.y += m.height * 1.12;
       this.view.project(_v, _p);
@@ -365,7 +371,7 @@ export class Hud {
       if (!el) {
         el = document.createElement('div');
         el.className = 'mlabel';
-        el.innerHTML = '<div class="n"></div><div class="b"><div></div></div>';
+        el.innerHTML = '<div class="n"></div><div class="s"><div></div></div><div class="b"><div></div><span></span></div>';
         this.el.labels.appendChild(el);
         this.labelPool.push(el);
       }
@@ -374,6 +380,14 @@ export class Hud {
       el.style.transform = `translate(${_p.x.toFixed(1)}px, ${_p.y.toFixed(1)}px) translate(-50%, -100%)`;
       el.firstChild.textContent = m.pilot.name;
       el.firstChild.style.color = CONFIG.teams[this.rel(m.team)].css;
+      // the aimed-at / locked enemy gets a bigger bar with shield and hit points
+      const tg = m === this.target;
+      el.classList.toggle('targeted', tg);
+      el.classList.toggle('locked', tg && m === this.locked);
+      const sh = el.children[1];
+      sh.style.display = tg && m.shieldMax ? '' : 'none';
+      if (tg && m.shieldMax) sh.firstChild.style.width = `${(m.shield / m.shieldMax) * 100}%`;
+      el.lastChild.lastChild.textContent = tg ? Math.ceil(Math.max(0, m.hp)) : '';
       const bar = el.lastChild.firstChild;
       bar.style.width = `${(m.hp / m.maxHp) * 100}%`;
       bar.style.background = CONFIG.teams[this.rel(m.team)].css;

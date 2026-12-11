@@ -477,3 +477,11 @@ body.playing:not(.touch), body.playing:not(.touch) * { cursor: none !important; 
 #target-box.locked i:nth-child(2) { border-right-width: 2.5px; border-top-width: 2.5px; }
 #target-box.locked i:nth-child(3) { border-left-width: 2.5px; border-bottom-width: 2.5px; }
 #target-box.locked i:nth-child(4) { border-right-width: 2.5px; border-bottom-width: 2.5px; }
+/* Aimed-at enemy: larger health bar with value and shield strip */
+.mlabel .b { position: relative; }
+.mlabel .b span { position: absolute; inset: 0; font-size: 8px; line-height: 9px; color: #fff; }
+.mlabel .s { width: 90px; height: 3px; margin: 2px auto 0; background: rgba(0, 0, 0, 0.55); border-radius: 2px; overflow: hidden; }
+.mlabel .s div { height: 100%; background: #8fe3ff; }
+.mlabel.targeted { font-size: 12px; }
+.mlabel.targeted .b { width: 90px; height: 9px; border: 1px solid rgba(255, 255, 255, 0.35); }
+.mlabel.locked .b { border-color: rgba(255, 110, 90, 0.95); }

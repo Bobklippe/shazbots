@@ -313,21 +313,28 @@ export class Game {
   // Enemy under a ray (crosshair). Each robot has a generous hit volume around its
   // centre that grows slightly with distance; the front one along the ray wins.
   aimTarget(mech, origin, dir, range = 500) {
-    let best = null, bestT = Infinity;
+    return this.aimTargets(mech, origin, dir, range)[0] || null;
+  }
+
+  // All enemies inside that volume, nearest first (for cycling through stacked targets).
+  // Display only: weapon hits still use the exact hit boxes.
+  aimTargets(mech, origin, dir, range = 500) {
+    const list = [];
     for (const e of this.mechs) {
       if (!e.alive || e === mech || e.team === mech.team) continue;
       e.center(_a);
       _b.subVectors(_a, origin);
       const t = _b.dot(dir);
-      if (t <= 0 || t > range || t >= bestT) continue;
+      if (t <= 0 || t > range) continue;
       const off = _b.addScaledVector(dir, -t).length();
       const reach = Math.max(e.radius * 1.5, e.height * 0.7) + t * 0.02;
       if (off > reach) continue;
       e.center(_a);
+      // robots behind cover are skipped, robots behind other robots are kept
       if (this.world.blocked(origin.x, origin.y, origin.z, _a.x, _a.y, _a.z)) continue;
-      best = e; bestT = t;
+      list.push({ e, t });
     }
-    return best;
+    return list.sort((a, b) => a.t - b.t).map((x) => x.e);
   }
 
   heal(mech, amount) {
