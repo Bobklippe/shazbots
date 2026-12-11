@@ -23,14 +23,14 @@ import { setMaxAnisotropy, beamFade } from './textures.js';
 // textures + HDR sky (~19 MB once); robot: AI-generated robot model
 export const GFX_OPTIONS = [
   { key: 'res', label: 'Auflösung', opts: [[0.5, '0.5×'], [0.75, '0.75×'], [1, '1×'], [1.5, '1.5×'], [2, '2×'], [3, '3×']] },
-  { key: 'shadows', label: 'Schatten', opts: [[0, 'Aus'], [1024, 'Niedrig'], [2048, 'Mittel'], [4096, 'Hoch']] },
+  { key: 'shadows', label: 'Schatten', opts: [[0, 'Aus'], [512, 'Sehr niedrig'], [1024, 'Niedrig'], [2048, 'Mittel'], [4096, 'Hoch']] },
   { key: 'bloom', label: 'Leuchteffekte', opts: [[false, 'Aus'], [true, 'An']] },
   { key: 'msaa', label: 'Kantenglättung', opts: [[0, 'Aus'], [2, '2×'], [4, '4×']] },
   { key: 'lights', label: 'Lichtblitze', opts: [[false, 'Aus'], [true, 'An']] },
   { key: 'particles', label: 'Partikel', opts: [[0.35, 'Wenig'], [0.65, 'Mittel'], [1, 'Viel']] },
   { key: 'clouds', label: 'Wolken', opts: [[false, 'Aus'], [true, 'An']] },
   { key: 'grade', label: 'Farbstimmung', opts: [[false, 'Aus'], [true, 'An']] },
-  { key: 'ao', label: 'Umgebungsschatten', opts: [[false, 'Aus'], [true, 'An']] },
+  { key: 'ao', label: 'Umgebungsschatten', opts: [[false, 'Aus'], ['low', 'Niedrig'], [true, 'Hoch']] },
   { key: 'pbr', label: 'Materialien', opts: [[false, 'Einfach'], [true, 'Realistisch']] },
   { key: 'photo', label: 'Fototexturen', opts: [[false, 'Aus'], [true, 'An']] },
   { key: 'robot', label: 'KI-Roboter', opts: [[false, 'Aus'], [true, 'An']] },
@@ -134,13 +134,19 @@ export class View {
     // soft filtering costs ~4x the samples; only worth it with sharper maps
     this.renderer.shadowMap.type = q.shadows >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.sun.castShadow = q.shadows > 0;
+    // Cheaper shadow levels: map refreshed only every 2nd/3rd frame (static city, slow robots)
+    // and small props (trees, lamps, containers) cast no shadow
+    this.shadowEvery = q.shadows >= 2048 ? 1 : q.shadows >= 1024 ? 2 : 3;
+    this.renderer.shadowMap.autoUpdate = this.shadowEvery === 1;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.mapVisual.traverse((o) => { if (o.userData.smallCaster) o.castShadow = q.shadows >= 2048; });
     this.effects.setLights(q.lights);
     this.effects.setDensity(q.particles);
     this.sky.material.uniforms.uClouds.value = q.clouds ? 1 : 0;
     if (q.shadows > 0) {
       const s = this.sun.shadow;
       s.mapSize.set(q.shadows, q.shadows);
-      const ext = q.shadows >= 2048 ? 150 : 110;
+      const ext = q.shadows >= 2048 ? 150 : q.shadows >= 1024 ? 110 : 80;
       Object.assign(s.camera, { left: -ext, right: ext, top: ext, bottom: -ext, near: 10, far: 800 });
       s.camera.updateProjectionMatrix();
       s.map?.dispose();
@@ -164,7 +170,9 @@ export class View {
       if (q.ao) {
         // Contact shadows in corners and under objects
         this.gtao = new GTAOPass(this.scene, this.camera, 256, 256);
-        this.gtao.updateGtaoMaterial({ radius: 3.5, distanceExponent: 1.5, thickness: 2, scale: 1.1, samples: 12 });
+        const aoLow = q.ao === 'low';
+        this.gtao.updateGtaoMaterial({ radius: aoLow ? 2.5 : 3.5, distanceExponent: 1.5, thickness: 2, scale: 1.1, samples: aoLow ? 5 : 12 });
+        if (aoLow) this.gtao.updatePdMaterial({ samples: 8, rings: 2, radius: 4 }); // lighter denoise
         this.gtao.blendIntensity = 0.85;
         composer.addPass(this.gtao);
       }
@@ -497,6 +505,7 @@ export class View {
     this.mapVisual.userData.update?.(this.time);
     this.sky.position.copy(this.camera.position);
     this.sky.material.uniforms.uTime.value = this.time;
+    if (this.shadowEvery > 1 && (this.shadowFrame = (this.shadowFrame ?? 0) + 1) % this.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true;
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
   }

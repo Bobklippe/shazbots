@@ -172,7 +172,8 @@ export function buildMapVisual(map) {
   add(roofs, mats.roofs, false, true);
   add(concrete, mats.concrete);
   add(metal, mats.metal);
-  add(containers, mats.containers);
+  const cont = add(containers, mats.containers);
+  if (cont) cont.userData.smallCaster = true; // casts shadows only at higher shadow levels
   add(tanks, mats.tanks);
   add(sidewalks, mats.sidewalks, false, true);
   add(plazas, mats.plazas, false, true);
@@ -256,6 +257,7 @@ export function buildMapVisual(map) {
     heads.setMatrixAt(i, m4);
   });
   poles.castShadow = true;
+  poles.userData.smallCaster = true;
   group.add(poles, heads);
 
   // Trees: trunk + clustered crown, colour varied per instance
@@ -278,6 +280,7 @@ export function buildMapVisual(map) {
   });
   s.set(1, 1, 1);
   trunks.castShadow = crowns.castShadow = true;
+  trunks.userData.smallCaster = crowns.userData.smallCaster = true;
   crowns.receiveShadow = true;
   group.add(trunks, crowns);
 

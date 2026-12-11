@@ -337,7 +337,9 @@ export class Effects {
   }
 
   setDensity(d) {
-    this.glow.density = this.smoke.density = d;
+    // smoke (large overlapping translucent puffs) costs most, so it thins out faster
+    this.glow.density = d;
+    this.smoke.density = d * d;
   }
 
   update(dt) {
