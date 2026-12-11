@@ -26,6 +26,13 @@ export const CONFIG = {
   // airControl: steering acceleration in the air (m/s²), capped at airSpeed horizontally.
   // slam: downward speed (m/s) when the jump is cancelled with a second press.
   jump: { up: 40, forward: 36, gravity: 21, airControl: 10, airSpeed: 40, cooldown: 0.3, slam: 55 },
+  // Landing after a jump damages enemies around: full damage in the centre, edge share at the
+  // radius; titans deal titanMul times as much. cooldown: seconds between two landing blasts.
+  landingBlast: { radius: 50, damage: 1200, edge: 0.4, titanMul: 2, cooldown: 4 },
+
+  // Drones (type id from DRONE_TYPES and level 1-12)
+  playerDrone: { type: 'warden', level: 12 },
+  botDrone: { type: 'warden', level: 6 },
 
   mapSeed: 1337,
 

@@ -105,13 +105,13 @@ const screens = new Screens({
 function newMatch() {
   game = new Game(map);
   player = new PlayerController(input);
-  local = game.addPilot({ name: 'Du', team: 0, controller: player, hangar: CONFIG.playerHangar, isLocal: true });
+  local = game.addPilot({ name: 'Du', team: 0, controller: player, hangar: CONFIG.playerHangar, drone: CONFIG.playerDrone, isLocal: true });
   const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
   for (let i = 1; i < CONFIG.teamSize; i++) {
-    game.addPilot({ name: names.pop(), team: 0, controller: new BotController(0.45 + Math.random() * 0.35), hangar: CONFIG.botHangar, isBot: true });
+    game.addPilot({ name: names.pop(), team: 0, controller: new BotController(0.45 + Math.random() * 0.35), hangar: CONFIG.botHangar, drone: CONFIG.botDrone, isBot: true });
   }
   for (let i = 0; i < CONFIG.teamSize; i++) {
-    game.addPilot({ name: names.pop(), team: 1, controller: new BotController(0.45 + Math.random() * 0.35), hangar: CONFIG.botHangar, isBot: true });
+    game.addPilot({ name: names.pop(), team: 1, controller: new BotController(0.45 + Math.random() * 0.35), hangar: CONFIG.botHangar, drone: CONFIG.botDrone, isBot: true });
   }
   view.attachGame(game, local, player);
   audio.attachGame(game, local);

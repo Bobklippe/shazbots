@@ -84,7 +84,7 @@ async function prepare(scene) {
     shin0: [legX[0], KNEE_Y, 0], shin1: [legX[1], KNEE_Y, 0],
     foot0: [legX[0], ANKLE_Y, 0], foot1: [legX[1], ANKLE_Y, 0],
   };
-  const parts = {};
+  const parts = {}, lods = {};
   for (const [name, idx] of Object.entries(buckets)) {
     const g = new THREE.BufferGeometry();
     for (const [k, attr] of Object.entries(geo.attributes)) {
@@ -96,8 +96,45 @@ async function prepare(scene) {
     g.translate(-o[0], -o[1], -o[2]);
     g.computeBoundingSphere();
     parts[name] = g;
+    // Distance versions: vertex clustering at two cell sizes (model units)
+    lods[name] = [g, cluster(g, 0.1), cluster(g, 0.28)];
   }
-  return { parts, legX, material };
+  return { parts, lods, legX, material };
+}
+
+// ---- Simplified distance versions ----
+// Vertex clustering: snap every vertex to the first vertex found in its grid cell and drop
+// triangles that collapse. Fast (one pass) and good enough for robots seen from afar.
+function cluster(src, cell) {
+  const pos = src.attributes.position, N = pos.count;
+  const rep = new Map();
+  const repIdx = new Int32Array(N);
+  for (let i = 0; i < N; i++) {
+    const key = `${Math.floor(pos.getX(i) / cell)}|${Math.floor(pos.getY(i) / cell)}|${Math.floor(pos.getZ(i) / cell)}`;
+    let r = rep.get(key);
+    if (r === undefined) { r = i; rep.set(key, i); }
+    repIdx[i] = r;
+  }
+  const keep = [];
+  for (let i = 0; i < N; i += 3) {
+    const a = repIdx[i], b = repIdx[i + 1], c = repIdx[i + 2];
+    if (a !== b && b !== c && a !== c) keep.push(i);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [k, attr] of Object.entries(src.attributes)) {
+    const n = attr.itemSize, out = new Float32Array(keep.length * 3 * n);
+    let o = 0;
+    for (const i of keep) {
+      for (let v = 0; v < 3; v++) {
+        // positions (and model-space positions) snap to the representative, the rest stays
+        const from = (k === 'position' || k === 'triPos') ? repIdx[i + v] : i + v;
+        for (let c = 0; c < n; c++) out[o++] = attr.array[from * n + c];
+      }
+    }
+    g.setAttribute(k, new THREE.BufferAttribute(out, n));
+  }
+  g.computeBoundingSphere();
+  return g;
 }
 
 // ---- Colour zones for untextured models ----
@@ -280,11 +317,19 @@ export function skinModel(model, glb, teamColor, titan) {
   for (const m of model.meshes) m.parent?.remove(m);
   model.meshes.length = 0;
   const mat = teamMaterial(glb.material, teamColor, titan);
+  // Each part is a LOD: full detail close up, simplified versions further away (world metres)
+  const sc = titan ? 1.6 : 1;
   const put = (parent, geo) => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.castShadow = mesh.receiveShadow = true;
-    parent.add(mesh);
-    model.meshes.push(mesh);
+    const name = Object.keys(glb.parts).find((k) => glb.parts[k] === geo);
+    const lod = new THREE.LOD();
+    glb.lods[name].forEach((g, i) => {
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      lod.addLevel(mesh, [0, 35, 90][i] * sc);
+      model.meshes.push(mesh);
+    });
+    parent.add(lod);
+    model.meshes.push(lod);
   };
   put(model.torso, glb.parts.torso);
   for (let i = 0; i < 2; i++) {

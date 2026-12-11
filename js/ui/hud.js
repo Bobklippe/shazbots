@@ -13,7 +13,7 @@ export class Hud {
     this.el = {
       hud: $('hud'), fps: $('fps'), scoreBlue: $('score-blue'), scoreRed: $('score-red'),
       barBlue: $('bar-blue'), barRed: $('bar-red'), points: $('points'),
-      hpFill: $('hp-fill'), hpText: $('hp-text'), mechName: $('mech-name'),
+      hpFill: $('hp-fill'), hpText: $('hp-text'), shieldBar: $('shield-bar'), shieldFill: $('shield-fill'), shieldText: $('shield-text'), mechName: $('mech-name'),
       titanFill: $('titan-fill'), titanText: $('titan-text'),
       hit: $('hitmarker'), dmg: $('damage-flash'), labels: $('labels'), feed: $('feed'),
       banner: $('banner'), sd: $('selfdestruct'), ammo: $('ammo'),
@@ -190,6 +190,11 @@ export class Hud {
       this.el.mechName.textContent = `${mech.type.name}${mech.alive ? '' : ' – zerstört'}`;
       this.el.hpFill.style.width = `${(hp / mech.maxHp) * 100}%`;
       this.el.hpText.textContent = `${Math.ceil(hp)} / ${mech.maxHp}`;
+      this.el.shieldBar.classList.toggle('hidden', !mech.shieldMax);
+      if (mech.shieldMax) {
+        this.el.shieldFill.style.width = `${(mech.shield / mech.shieldMax) * 100}%`;
+        this.el.shieldText.textContent = `Schild ${Math.ceil(mech.shield)}`;
+      }
       const groups = [0, 1].map((g) => mech.weapons.filter((w) => w.group === g));
       const ammoText = groups.map((ws, g) => {
         const reloading = ws.some((w) => w.reloadT > 0);

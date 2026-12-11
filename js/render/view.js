@@ -13,6 +13,7 @@ import { aimDirection } from '../input/command.js';
 import { buildMapVisual } from './mapVisual.js';
 import { buildMechModel, setRobotDetail } from './mechModel.js';
 import { Effects } from './effects.js';
+import { DroneVisual } from './droneModel.js';
 import { buildSky, bakeEnvironment, SKY_HORIZON } from './sky.js';
 import { setMaxAnisotropy, beamFade } from './textures.js';
 
@@ -212,6 +213,19 @@ export class View {
       this.scene.remove(old.root);
       this.scene.add(model.root);
       this.models.set(mech, model);
+    }
+  }
+
+  // Drones follow their robot's interpolated position; hidden once the robot is destroyed
+  updateDrones(alpha, dt) {
+    const local = this.localPilot.mech;
+    for (const [mech, dv] of this.droneVisuals) {
+      const model = this.models.get(mech);
+      dv.root.visible = mech.alive && !!model;
+      if (!dv.root.visible) continue;
+      const yaw = mech === local ? this.controller.aimYaw : lerpAngle(mech.prevYaw, mech.yaw, alpha);
+      const t = mech.drone.target;
+      dv.update(dt, model.root.position, yaw, this.time, t?.alive ? t.center(_eye) : null);
     }
   }
 
@@ -429,6 +443,8 @@ export class View {
 
   attachGame(game, localPilot, controller) {
     for (const model of this.models.values()) this.scene.remove(model.root);
+    for (const dv of this.droneVisuals?.values() ?? []) this.scene.remove(dv.root);
+    this.droneVisuals = new Map();
     this.models.clear();
     this.game = game;
     this.localPilot = localPilot;
@@ -442,6 +458,12 @@ export class View {
 
 
       this.models.set(mech, model);
+      if (mech.drone) {
+        const dv = new DroneVisual(mech, CONFIG.teams[mech.team].color);
+        if (this.quality?.pbr === false) this.simplify(dv.root);
+        this.droneVisuals.set(mech, dv);
+        this.scene.add(dv.root);
+      }
       this.scene.add(model.root);
       if (near(mech.pos)) {
         fx.blast(_v.copy(mech.pos).setY(mech.pos.y + 1), mech.scale);
@@ -457,7 +479,18 @@ export class View {
     game.on('mechRemoved', (mech) => {
       const model = this.models.get(mech);
       if (model) this.scene.remove(model.root);
+      const dv = this.droneVisuals.get(mech);
+      if (dv) { this.scene.remove(dv.root); this.droneVisuals.delete(mech); }
       this.models.delete(mech);
+    });
+    game.on('droneFired', (mech) => {
+      const dv = this.droneVisuals.get(mech);
+      if (!dv) return;
+      dv.flashT = 0.06;
+      if (near(dv.pos, 200)) fx.droneShot(dv.tipWorld(_w));
+    });
+    game.on('landingBlast', (mech, radius) => {
+      if (near(mech.pos, 400)) fx.landingBlast(mech.pos, radius, mech.scale);
     });
     game.on('impact', (pos, hitMech) => {
       if (near(pos, 300)) fx.impact(pos, !!hitMech);
@@ -497,6 +530,7 @@ export class View {
     const game = this.game;
     if (game) {
       this.updateMechs(alpha, dt);
+      this.updateDrones(alpha, dt);
       this.updatePoints(dt);
       this.effects.drawTracers(game.projectiles, alpha);
     }

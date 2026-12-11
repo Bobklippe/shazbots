@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { WEAPON_TYPES } from './defs.js';
+import { WEAPON_TYPES, DRONE_TYPES } from './defs.js';
+import { Drone } from './drone.js';
 import { angleDiff } from '../input/command.js';
 
 export class Weapon {
@@ -63,6 +64,16 @@ export class Mech {
     this.weapons = type.weapons.map((w) => new Weapon(WEAPON_TYPES[w.weapon], w.mount, w.group));
     this.visibleEnemies = [];
     this.spotted = [-99, -99]; // last time seen by team 0 / 1
+    // Drone and its passive bonuses
+    const ds = pilot?.drone;
+    this.drone = ds && DRONE_TYPES[ds.type] ? new Drone(DRONE_TYPES[ds.type], ds.level) : null;
+    this.speedMul = 1 + (this.drone?.speedBonus ?? 0);
+    const sh = this.drone?.shieldAbility;
+    this.shieldMax = sh ? Math.round(this.maxHp * sh.value) : 0;
+    this.shield = this.shieldMax;
+    this.lastHitT = -99;
+    this.blastReadyAt = 0; // landing blast cooldown (game time)
+    this.fromJump = false;
   }
 
   eye(out) {
@@ -111,11 +122,12 @@ export class Mech {
     this.jumpCooldown -= dt;
 
     if (cmd.jump && this.grounded && this.jumpCooldown <= 0) {
-      // Jump in the stick direction, or straight ahead without input
+      // Jump in the stick direction; without input straight up
       let jx = rx * mx + fx * mz, jz = rz * mx + fz * mz;
       const jl = Math.hypot(jx, jz);
-      if (jl < 0.2) { jx = fx; jz = fz; } else { jx /= jl; jz /= jl; }
-      this.vel.set(jx * J.forward, J.up, jz * J.forward);
+      if (jl < 0.2) { jx = jz = 0; } else { jx /= jl; jz /= jl; }
+      this.vel.set(jx * J.forward * this.speedMul, J.up, jz * J.forward * this.speedMul);
+      this.fromJump = true;
       this.grounded = false;
       this.jumpCooldown = J.cooldown;
       game.emit('jumped', this);
@@ -127,7 +139,7 @@ export class Mech {
     }
 
     if (this.grounded) {
-      const speed = this.type.speed * (mz < -0.1 ? 0.7 : 1);
+      const speed = this.type.speed * this.speedMul * (mz < -0.1 ? 0.7 : 1);
       const tx = (rx * mx + fx * mz) * speed, tz = (rz * mx + fz * mz) * speed;
       const ax = tx - this.vel.x, az = tz - this.vel.z;
       const al = Math.hypot(ax, az), maxA = this.type.accel * dt;
@@ -140,7 +152,8 @@ export class Mech {
       this.vel.x += (rx * mx + fx * mz) * J.airControl * dt;
       this.vel.z += (rz * mx + fz * mz) * J.airControl * dt;
       const hv = Math.hypot(this.vel.x, this.vel.z);
-      if (hv > J.airSpeed) { this.vel.x *= J.airSpeed / hv; this.vel.z *= J.airSpeed / hv; }
+      const maxAir = J.airSpeed * this.speedMul;
+      if (hv > maxAir) { this.vel.x *= maxAir / hv; this.vel.z *= maxAir / hv; }
     }
 
     this.pos.x += this.vel.x * dt;
@@ -170,6 +183,7 @@ export class Mech {
         this.grounded = true;
         this.slamming = false;
         game.emit('landed', this, -this.vel.y);
+        if (this.fromJump) { this.fromJump = false; game.landingBlast(this); }
         this.vel.y = 0;
       }
     }
@@ -190,6 +204,12 @@ export class Mech {
     }
 
     for (const w of this.weapons) w.update(dt, cmd.fire[w.group], this, game);
+    this.drone?.update(dt, this, game);
+    // Shield recharges after a few seconds without hits
+    const sa = this.drone?.shieldAbility;
+    if (sa && this.shield < this.shieldMax && game.time - this.lastHitT > sa.delay) {
+      this.shield = Math.min(this.shieldMax, this.shield + (this.shieldMax / sa.regenTime) * dt);
+    }
 
     if (cmd.selfDestruct) {
       this.selfDestructT = this.selfDestructT >= 0 ? -1 : CONFIG.selfDestructDelay;

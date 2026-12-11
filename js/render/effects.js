@@ -327,6 +327,25 @@ export class Effects {
     }
   }
 
+  // Small green flash at the drone gun
+  droneShot(pos) {
+    this.glow.emit(pos.x, pos.y, pos.z, 0, 0, 0, 0.06, 1.1, 0.4, 0.6, 3.2, 1.2, 1);
+  }
+
+  // Landing blast: shock ring out to the damage radius, dust wall, flash and shake
+  landingBlast(pos, radius, scale) {
+    this.flash({ x: pos.x, y: pos.y + 3, z: pos.z }, 0xbfe0ff, 6000 * scale, 0.4);
+    this.ring({ x: pos.x, y: pos.y + 0.3, z: pos.z }, radius, 0xcfe6ff, 0.7);
+    this.ring({ x: pos.x, y: pos.y + 0.5, z: pos.z }, radius * 0.6, 0xffffff, 0.45);
+    this.dust(pos, scale * 1.6, 1.4);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2;
+      const sp = rand(30, 45);
+      this.glow.emit(pos.x, pos.y + 0.6, pos.z, Math.cos(a) * sp, rand(1, 4), Math.sin(a) * sp, rand(0.35, 0.6), 2.2 * scale, 0.5, 1.4, 2.2, 3.2, 1, 1.2);
+    }
+    this.addShake(1.2 * scale, pos);
+  }
+
   // ---- per frame ----
 
   // Graphics options: dynamic flash lights (each one costs on every lit pixel) and particle share

@@ -14,7 +14,8 @@ const _b = new THREE.Vector3();
 const _box = {};
 
 export class Pilot {
-  constructor(id, { name, team, controller, hangar, isLocal = false, isBot = false }) {
+  constructor(id, { name, team, controller, hangar, drone = null, isLocal = false, isBot = false }) {
+    this.drone = drone; // { type, level } carried by every robot of this pilot
     this.id = id;
     this.name = name;
     this.team = team;
@@ -263,7 +264,10 @@ export class Game {
       }
       if (t <= 1) {
         p.pos.x += dx * t; p.pos.y += dy * t; p.pos.z += dz * t;
-        if (hit) this.applyDamage(hit, p.def.damage, p.owner);
+        if (hit) {
+          const dealt = this.applyDamage(hit, p.def.damage, p.owner);
+          if (p.drone?.lifesteal && p.owner.alive) this.heal(p.owner, dealt * p.drone.lifesteal);
+        }
         this.emit('impact', p.pos, !!hit, p.def);
         ps[i] = ps[ps.length - 1];
         ps.pop();
@@ -278,15 +282,65 @@ export class Game {
     }
   }
 
+  // Returns the damage actually dealt (shield + hull)
   applyDamage(target, amount, attacker) {
-    if (!target.alive) return;
-    const dealt = Math.min(amount, target.hp);
-    target.hp -= amount;
+    if (!target.alive) return 0;
+    target.lastHitT = this.time;
+    let rest = amount;
+    if (target.shield > 0) {
+      const absorbed = Math.min(target.shield, rest);
+      target.shield -= absorbed;
+      rest -= absorbed;
+    }
+    const dealt = amount - rest + Math.min(rest, target.hp);
+    target.hp -= rest;
     if (attacker && attacker.pilot && attacker.team !== target.team) {
       this.addTitanCharge(attacker.pilot, dealt * CONFIG.titanChargePerDamage);
     }
     this.emit('damage', target, dealt, attacker);
     if (target.hp <= 0) this.destroyMech(target, attacker);
+    return dealt;
+  }
+
+  heal(mech, amount) {
+    if (!mech.alive || amount <= 0) return;
+    const before = mech.hp;
+    mech.hp = Math.min(mech.maxHp, mech.hp + amount);
+    if (mech.hp > before) this.emit('healed', mech, mech.hp - before);
+  }
+
+  // Drone gun shot (same projectile path as weapons, tagged with the drone for lifesteal)
+  fireDrone(mech, drone, from, dir) {
+    const g = drone.gun;
+    const d = dir.clone();
+    d.x += (Math.random() - 0.5) * 2 * g.spread;
+    d.y += (Math.random() - 0.5) * 2 * g.spread;
+    d.z += (Math.random() - 0.5) * 2 * g.spread;
+    d.normalize();
+    this.projectiles.push({
+      pos: from.clone(), prev: from.clone(), vel: d.multiplyScalar(g.speed), def: g,
+      owner: mech, team: mech.team, traveled: 0, age: 0, drone,
+    });
+    this.emit('droneFired', mech, from);
+  }
+
+  // Landing after a jump: area damage around the robot, falling off towards the edge
+  landingBlast(mech) {
+    const B = CONFIG.landingBlast;
+    if (this.time < mech.blastReadyAt) return;
+    mech.blastReadyAt = this.time + B.cooldown;
+    const mul = mech.type.titan ? B.titanMul : 1;
+    let total = 0;
+    for (const e of this.mechs) {
+      if (!e.alive || e.team === mech.team) continue;
+      const d = Math.hypot(e.pos.x - mech.pos.x, (e.pos.y - mech.pos.y) * 0.7, e.pos.z - mech.pos.z);
+      const reach = B.radius + e.radius;
+      if (d > reach) continue;
+      const f = 1 - (1 - B.edge) * Math.min(1, d / reach);
+      total += this.applyDamage(e, B.damage * mul * f, mech);
+    }
+    this.emit('landingBlast', mech, B.radius, total);
+    if (mech.drone?.slamHeal) this.heal(mech, total);
   }
 
   destroyMech(mech, attacker) {

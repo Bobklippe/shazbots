@@ -52,7 +52,9 @@ export class AudioSystem {
       const heavy = weapon.def.damage > 150;
       this.shot(mech.muzzle(weapon, _v), heavy, isLocal(mech));
     });
-    game.on('impact', (pos, hitMech) => this.impact(pos, hitMech));
+    game.on('impact', (pos, hitMech, def) => { if (!def?.laser) this.impact(pos, hitMech); });
+    game.on('droneFired', (mech, from) => this.laser(from, isLocal(mech)));
+    game.on('landingBlast', (mech) => this.explosion(mech.pos, mech.scale * 1.2));
     game.on('damage', (target, amount, attacker) => {
       if (isLocal(attacker) && target.team !== localPilot.team && game.time - this.hitT > 0.06) {
         this.hitT = game.time;
@@ -189,6 +191,14 @@ export class AudioSystem {
     const t = this.ctx.currentTime;
     this.noiseBurst(o, t, dur, 'bandpass', heavy ? 700 : 1500, 0.9, heavy ? 0.9 : 0.55, heavy ? 200 : 500);
     this.tone(o, t, dur * 0.9, 'sine', heavy ? 110 : 190, heavy ? 35 : 60, heavy ? 0.9 : 0.45);
+  }
+
+  // Drone laser: short descending zap, kept quiet (10 shots per second)
+  laser(pos, own) {
+    const o = this.out(own ? null : pos, 0.09, own ? 0.12 : 0.35);
+    if (!o) return;
+    const t = this.ctx.currentTime;
+    this.tone(o, t, 0.08, 'sawtooth', 2200, 700, 0.18);
   }
 
   impact(pos, hitMech) {
